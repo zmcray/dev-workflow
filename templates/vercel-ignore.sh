@@ -5,8 +5,10 @@
 # Exit 0 skips the deployment; any other exit builds it.
 # - Production and the default branch always build.
 # - A preview builds only when a file in SCREEN_PATHS changed since the last
-#   preview built for its branch, or, on a branch with no build yet, since the
-#   branch left the default branch.
+#   preview built for its branch.
+# - A branch's first preview compares with where the branch left the default
+#   branch, when the clone can fetch it. Vercel's clone has no remote, so on
+#   Vercel a branch's first preview always builds.
 # - Anything uncertain builds: no previous build and no merge base, a failed
 #   diff, an empty diff, a missing variable, or any error.
 #
@@ -67,6 +69,8 @@ is_screen() {
 }
 
 # Where this branch left the default branch, from a shallow fetch of it.
+# Needs a remote named origin: Vercel's clone has none, so there this fails
+# and the preview builds.
 fork_point() {
   local ref=refs/vercel-ignore/default
   local fetch=(git fetch --quiet --no-tags --depth=100 origin "+refs/heads/$DEFAULT_BRANCH:$ref")

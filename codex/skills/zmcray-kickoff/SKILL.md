@@ -99,7 +99,7 @@ A Vercel-linked repo ships the screens-only ignore step from day one, so a previ
 4. Production and the default branch always build. Never add a production skip here.
 5. Check it: replay a few recent PRs through the script with Vercel's variables set (`VERCEL_ENV=preview`, `VERCEL_GIT_COMMIT_REF`, `VERCEL_GIT_COMMIT_SHA`) and confirm screen PRs build and the rest skip. The first PR's build log shows a `vercel-ignore:` line saying why.
 
-A skipped build still bills one minute (4 CPU-minutes), so the saving is the build time past the first minute. The rule also keeps a preview for every PR that changes a screen, which the factory's Morning check uses.
+A branch's first preview always builds, because Vercel's clone has no remote and the script cannot see where the branch started. A skipped build still bills one minute (4 CPU-minutes). So the saving is small; the point is a preview for every PR that changes a screen, which the factory's Morning check uses.
 
 ## 7. GitHub Actions cost and safety audit
 
