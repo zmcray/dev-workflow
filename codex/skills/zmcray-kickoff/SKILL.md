@@ -87,6 +87,20 @@ A Supabase repo MUST have an automatic path that applies migrations to the **pro
 
 Don't consider a Supabase repo fully wired until this exists.
 
+## 6B. Vercel previews build only for screen changes (if the repo deploys on Vercel)
+
+Detect Vercel: a `vercel.json` or `vercel.ts`, a `.vercel/project.json`, or a Vercel project linked to this GitHub repo. If none, skip this step, and run it the day the repo is first linked to Vercel.
+
+A Vercel-linked repo ships the screens-only ignore step from day one, so a preview builds only when a pull request changes a web screen:
+
+1. Copy `~/Developer/dev-workflow/templates/vercel-ignore.sh` to `scripts/vercel-ignore.sh` inside the Vercel project's Root Directory (`chmod +x`).
+2. Edit only its settings block. Set `DEFAULT_BRANCH`. List in `SCREEN_PATHS` the files behind the web screens (pages, routes, components, styles, public assets and the frontend build config they rely on), as patterns relative to the repo root, even when the Root Directory is a subfolder. Keep API routes, server code, the database, tests, scripts and docs out. A repo with no web screens leaves `SCREEN_PATHS` empty: no preview builds.
+3. Set `"ignoreCommand": "bash scripts/vercel-ignore.sh"` in that folder's `vercel.json` (or `ignoreCommand` in `vercel.ts`). It overrides the dashboard's Ignored Build Step. If the dashboard already has one, keep its production behavior in the script's `production()` and tell the user the dashboard field can be cleared.
+4. Production and the default branch always build. Never add a production skip here.
+5. Check it: replay a few recent PRs through the script with Vercel's variables set (`VERCEL_ENV=preview`, `VERCEL_GIT_COMMIT_REF`, `VERCEL_GIT_COMMIT_SHA`) and confirm screen PRs build and the rest skip. The first PR's build log shows a `vercel-ignore:` line saying why.
+
+A branch's first preview always builds, because Vercel's clone has no remote and the script cannot see where the branch started. A skipped build still bills one minute (4 CPU-minutes). So the saving is small; the point is a preview for every PR that changes a screen, which the factory's Morning check uses.
+
 ## 7. GitHub Actions cost and safety audit
 
 If `.github/workflows/` is absent or empty, record "no workflows" and continue; do not create general-purpose CI by default. Otherwise inspect every workflow against the canonical **CI cost discipline** in `~/Developer/dev-workflow/rules/ci.md`:
@@ -142,4 +156,4 @@ Push only when a remote exists and the user has approved remote creation/push. C
 
 ## Success Criteria
 
-Repo is under `~/Developer`, git exists on `main`, GitHub remote exists or manual path is printed, docs directories exist, Linear link is written or explicitly skipped, `AGENTS.md` and `CLAUDE.md` are wired, any Supabase repo has an automatic migration-to-prod path configured, `PROJECT.md` exists, and setup changes are committed when appropriate.
+Repo is under `~/Developer`, git exists on `main`, GitHub remote exists or manual path is printed, docs directories exist, Linear link is written or explicitly skipped, `AGENTS.md` and `CLAUDE.md` are wired, any Supabase repo has an automatic migration-to-prod path configured, any Vercel-linked repo builds previews only for screen changes (`scripts/vercel-ignore.sh` wired as `ignoreCommand`), `PROJECT.md` exists, and setup changes are committed when appropriate.
