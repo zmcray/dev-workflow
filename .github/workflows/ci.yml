@@ -32,6 +32,7 @@ jobs:
       - run: bash scripts/guards-audit.test.sh
       - run: bash scripts/migration-class.test.sh
       - run: bash scripts/factory-asks.test.sh
+      - run: bash templates/vercel-ignore.test.sh
 
   guards:
     uses: ./.github/workflows/guards.yml

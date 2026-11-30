@@ -16,6 +16,8 @@ deploy-agents-md.sh         pushes the block into each repo + repoints CLAUDE.md
 templates/
   AGENTS.md.template        AGENTS.md scaffold: {{REPO}} header + {{CANONICAL_WORKFLOW}} marker
   CLAUDE.md.template        the CLAUDE.md @AGENTS.md import file
+  vercel-ignore.sh          the screens-only Vercel ignoreCommand every Vercel-linked repo copies
+                            (rules/setup.md); vercel-ignore.test.sh is its test
 README.md                   this file
 commands/                   Claude Code command sources. factory, packets, and caspian are
                             portable: deploy-skills.sh also ships them to Codex and Cursor

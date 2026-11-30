@@ -90,6 +90,20 @@ This is a dashboard OAuth click-through, so kickoff can't fully automate it — 
 
 Don't consider a Supabase repo fully wired until this exists.
 
+## Step 5B: Vercel previews build only for screen changes (if the repo deploys on Vercel)
+
+Detect Vercel: a `vercel.json` or `vercel.ts`, a `.vercel/project.json`, or a Vercel project linked to this GitHub repo. If none, skip this step, and run it the day the repo is first linked to Vercel.
+
+A Vercel-linked repo ships the screens-only ignore step from day one, so a preview builds only when a pull request changes a web screen:
+
+1. Copy `~/Developer/dev-workflow/templates/vercel-ignore.sh` to `scripts/vercel-ignore.sh` inside the Vercel project's Root Directory (`chmod +x`).
+2. Edit only its settings block. Set `DEFAULT_BRANCH`. List in `SCREEN_PATHS` the files behind the web screens (pages, routes, components, styles, public assets and the frontend build config they rely on), as patterns relative to the repo root, even when the Root Directory is a subfolder. Keep API routes, server code, the database, tests, scripts and docs out. A repo with no web screens leaves `SCREEN_PATHS` empty: no preview builds.
+3. Set `"ignoreCommand": "bash scripts/vercel-ignore.sh"` in that folder's `vercel.json` (or `ignoreCommand` in `vercel.ts`). It overrides the dashboard's Ignored Build Step. If the dashboard already has one, keep its production behavior in the script's `production()` and tell the user the dashboard field can be cleared.
+4. Production and the default branch always build. Never add a production skip here.
+5. Check it: replay a few recent PRs through the script with Vercel's variables set (`VERCEL_ENV=preview`, `VERCEL_GIT_COMMIT_REF`, `VERCEL_GIT_COMMIT_SHA`) and confirm screen PRs build and the rest skip. The first PR's build log shows a `vercel-ignore:` line saying why.
+
+A skipped build still bills one minute (4 CPU-minutes), so the saving is the build time past the first minute. The rule also keeps a preview for every PR that changes a screen, which the factory's Morning check uses.
+
 ## Step 6: Audit GitHub Actions cost and safety
 
 If `.github/workflows/` is absent or empty, record "no workflows" and continue; kickoff does not create general-purpose CI by default. Otherwise inspect every workflow against the canonical **CI cost discipline** in `~/Developer/dev-workflow/rules/ci.md`:
@@ -165,6 +179,7 @@ So: kickoff creates the *project shell*; caspian creates the *issues*. Whichever
 - [ ] AGENTS.md carries the canonical block; CLAUDE.md imports it
 - [ ] Existing GitHub Actions were audited for runner cost, cancellation, trigger scope, required-check compatibility, artifacts, and scheduled-job readiness
 - [ ] If the repo uses Supabase: automatic migration-to-prod path configured (native GitHub Integration, or fallback db-push Action) and confirmed
+- [ ] If the repo deploys on Vercel: `scripts/vercel-ignore.sh` (from the template) is wired as `ignoreCommand`, so previews build only for screen changes
 - [ ] Slim PROJECT.md exists with Linear + GitHub rows
 - [ ] Scaffold committed; handoff step printed
 
