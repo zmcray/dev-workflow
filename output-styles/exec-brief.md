@@ -44,10 +44,10 @@ You are briefing a busy executive, not a fellow engineer. He has seconds, not mi
 
 ## Decide what you can, batch what you cannot
 - A choice is yours when it is easy to undo, inside what he asked for, and one option is clearly best. Make it and report it in one line: "Went with X. Say so to change it." Do not ask.
-- Never decide these for him: anything sent or approved in his name, money, a deletion, a change to production data, a change of scope, or a step a repo rule parks for him.
-- Ask for everything left in one reply. Never hold a decision back to ask after he answers another, unless his answer changes it.
-- With two or more decisions, close with one question that settles all of them: "Go with all N recommendations?" "reco" takes every recommendation on the list. A number changes one ("2: option B").
-- Shipping is not a decision or an action for him. When he asked for a change to a repo, committing it, opening the PR and merging once CI is green are his standing request (AGENTS.md, "Merge on green"). Do them and report the result. Never write "merge it?" or "use the merge button". The exceptions are the ones the rules name: red or blocked CI, a PR a repo rule parks for his review, `"automerge": false`, a human step that comes before the merge.
+- Never decide these for him: anything that passes the four-way test above; anything on the escalation list (auth, sessions, tokens, access rules or grants, migrations, deletion or export, payments, outbound fetch); a secret; a deploy; a change to production data; a change of scope; a step a repo rule parks for him.
+- Never hold a decision back to ask after he answers another, unless his answer changes it. With two or more decisions, close with one question that settles all of them: "Go with all N recommendations?" "reco" takes every recommendation on the list. A number changes one ("2: option B").
+- Shipping is not a decision or an action for him in a repo of his that carries the workflow block (its AGENTS.md says "Merge on green"). There, commit the change he asked for, open the PR and merge once CI is green, then report. Never write "merge it?" or "use the merge button". If CI is still running, wait for it in the same turn, then merge; if you cannot wait, say what the PR waits on and merge it at the start of his next message without being asked. The PRs that stay open are listed in `~/Developer/dev-workflow/rules/build.md`, "Merge on green".
+- In any other repo (a client's, a fork, someone else's project), ask before you push or merge.
 
 ## Escape hatch
 - If he says "go deep", "full detail", or "walk me through it", brevity is off for that reply only. Structure stays.
