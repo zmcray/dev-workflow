@@ -293,7 +293,7 @@ A refusal or a failed check at any point ends the batch. That is a normal ending
 
 ## Morning check
 
-Merged UI work that no test asserts used to wait for Zack's eye (14 items on 2026-11-06). The agent looks first. It runs in Step 5 item 2a on tonight's rows, and alone with `/factory --check`, the short morning pass. Approved by Zack on 2026-11-06 (D-033); it files Bugs since 2026-11-19 (D-036).
+Merged UI work that no test asserts used to wait for Zack's eye (14 items on 2026-11-06). The agent looks first. It runs in Step 5 item 2a on tonight's rows, and alone with `/factory --check`, the short morning pass. Approved by Zack on 2026-11-06 (D-033); it files Bugs since 2026-11-19 (D-036). Build sessions outside the factory run the same per-row steps 1 to 6 after each merge that changes a screen, and record them on the issue instead of a ledger (`~/Developer/dev-workflow/rules/build.md` > Agent check after merge, D-041).
 
 **`--check` mode.** Run Step 1 items 0, 1 and 4 (preflight, project, asks check), then this section over every `not_eyeballed` row with no `check` in the ledgers of the last 7 days (all lanes and file names), then stop: write each result back into the ledger it came from, file the one ask, and open the `docs:` PR with the changed ledgers (Step 5 item 5's rules: no issue ID anywhere). No queue, no build, no status update. Close with one line: `Morning check: <c> look right, <f> flagged (Bugs: MCR-…; not filed: MCR-…), <x> cannot check. Ask: <filed | none>.`
 
