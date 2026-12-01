@@ -33,6 +33,7 @@ jobs:
       - run: bash scripts/migration-class.test.sh
       - run: bash scripts/factory-asks.test.sh
       - run: bash templates/vercel-ignore.test.sh
+      - run: bash scripts/agent-check-rule.test.sh
 
   guards:
     uses: ./.github/workflows/guards.yml
