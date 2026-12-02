@@ -1,6 +1,6 @@
 ---
 name: wizard
-description: Generate an interactive bash wizard that walks a human through steps only they can perform. Use when provisioning infrastructure, setting up credentials or CI secrets, walking an unfamiliar third-party dashboard, or a cutover that needs the person's hands. Don't invoke this for steps the agent can perform itself, or to collect a review or approval (that is a Pulse ask or a question in the session).
+description: Generate an interactive bash wizard that walks a human through steps only they can perform. Use when provisioning infrastructure, setting up credentials or CI secrets, walking an unfamiliar third-party dashboard, or a cutover that needs the person's hands. Don't invoke this for steps the agent can perform itself, for a short procedure the person already knows (five lines or fewer and nothing to capture: say the steps in chat or in the Pulse ask), or to collect a review or approval (that is a Pulse ask or a question in the session).
 ---
 
 # Wizard
@@ -21,7 +21,18 @@ A wizard holds only what needs the person's own hands: a click on a page no tool
 - **Settings an API can set, the agent sets** (a routine's schedule or connectors, a repo setting, an env var through a CLI), with the person's yes in chat, instead of walking them through the screen.
 - **Each stage is the click and where it happens.** The last stage says to come back to chat, where the agent verifies everything and reports.
 
-If nothing is left after the cut, there is no wizard: do the work in chat. Example of the cut: a routine-setup wizard asked the person to confirm an issue was Done, paste SQL to check a stamp row, say which connectors were attached, and record which paste format they used. Every one of those was an agent read. What belonged in the wizard: create the routine on its page and paste the launcher.
+If nothing is left after the cut, there is no wizard: do the work in chat. If what is left is short, there is no wizard either (**Does it need a script?**, below). Example of the cut: a routine-setup wizard asked the person to confirm an issue was Done, paste SQL to check a stamp row, say which connectors were attached, and record which paste format they used. Every one of those was an agent read. What belonged in the wizard: create the routine on its page and paste the launcher.
+
+## Does it need a script?
+
+"Needs hands" is not enough. A wizard is for a procedure that is long or unfamiliar: a secret to type silently, several vendor screens to walk, or a value to capture and write somewhere. Ask this before writing one, and again after every cut:
+
+- **Rough test.** Hands steps that fit in five lines or fewer, with nothing to capture, get no wizard. Say them in the chat message, or put them in the steps of the Pulse ask when nobody is in the session.
+- **No polling, waiting or verifying.** A wizard never loops until a device, a deploy or a check shows ready, and never verifies what an agent can read. The person says they are done in chat and the agent reads the state. The one check that stays in a wizard is on a secret the person just typed, which no agent may see.
+- **Skip what is already set.** Before handing anything over, the agent reads what it can (a device's state, a setting, a secret's name) and leaves out every step that is already done.
+- **A trim can empty a wizard.** When a wizard is cut down to its hands-only steps, apply this test again. If it fails, delete the wizard and move its steps to chat or the ask.
+
+Example of a wizard that should not exist: one written overnight to get an iPhone ready for a CI step. After the hands-only cut it was still 273 lines, and all it did was say "plug in the phone, unlock it, tap Trust", wait for Enter, then poll `xcrun devicectl` until the phone showed as connected. The steps fit in one sentence, the person knew them, one of them was already done, and the poll was a read the agent ran from chat the next day. It should have been one chat message and one agent check.
 
 ## Process
 
@@ -32,7 +43,7 @@ Work out every manual step the human must take and every value that gets capture
 - For setup: `.env`, `.env.example`, `.env.*`, `README`, `docker-compose*`, framework config, and `.github/workflows/*` (every `secrets.*` / `vars.*` reference is a value the wizard must produce).
 - For a migration or transition: the current state, the target state, and the irreversible actions between them.
 
-Then cut every step an agent can do or check (**Only the steps that need hands**, above) and move it to the agent's own pre-check or verify list. Show the user the ordered list of what is left and the values each produces, and confirm: they may add, drop, or reorder.
+Then cut every step an agent can do or check (**Only the steps that need hands**, above) and move it to the agent's own pre-check or verify list. Apply **Does it need a script?** to what is left: below the bar, stop here and give the steps in chat or in the ask. Show the user the ordered list of what is left and the values each produces, and confirm: they may add, drop, or reorder.
 
 **Done when:** every stage is named in order, and for each captured value you know (a) where the human gets it, (b) where it's written (`.env`, a GitHub secret, both, or nowhere; some stages are pure actions), and (c) whether it's secret (hidden entry) or public.
 
