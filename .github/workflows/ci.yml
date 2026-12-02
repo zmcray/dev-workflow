@@ -37,6 +37,7 @@ jobs:
       - run: bash scripts/decision-batch-rule.test.sh
       - run: bash scripts/caspian-client-red-team-rule.test.sh
       - run: bash scripts/wizard-bar-rule.test.sh
+      - run: bash scripts/pictures/run-tests.sh
 
   guards:
     uses: ./.github/workflows/guards.yml
