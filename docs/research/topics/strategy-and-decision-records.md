@@ -277,16 +277,20 @@ Judgment, not evidence. The standard that rests on this topic is
   owner's own file-based list went undecided (`strategy-doc-010`). A short page
   plus a list of decisions covers the same ground in a form that can be
   queried.
-- An unanswered section should be a named record, never a blank
-  (`strategy-doc-004`, the marker). It should say who moves next and when it
-  is needed (the driver-and-approver template), be sorted by when it must
-  close (the change proposal process), and say what would settle it (the test
-  card).
+- An unanswered question should be named, never left as a blank
+  (`strategy-doc-004`, the marker). The owner's correction on 2026-12-02:
+  naming it is the checklist's job, and the work to answer it is a task, not a
+  record in the decision log. The task borrows the useful fields: what it
+  needs to be settled (the test card), who moves next (the driver-and-approver
+  template), and how soon it is needed (the change proposal process, here a
+  product stage). Only the answer is a decision.
 - Decisions belong in the database and words in files (`strategy-doc-008`,
   `strategy-doc-010`): the decision log already has the states and the rules,
   and files are where prose reviews well.
-- Open items should enter the plan the owner already makes each week, not a
-  new ritual (`strategy-doc-005`, `strategy-doc-010`).
+- Gaps should enter the plan the owner already makes each week, as tasks
+  ranked against his objectives, not as a new ritual or a second list
+  (`strategy-doc-005`, `strategy-doc-010`). The stalled file-based list is the
+  case against storing open questions as records of their own.
 - The stages a product moves through, and the split into a core list plus
   additions for products with customers, are this corpus's judgment. No source
   supplies them.
@@ -311,8 +315,8 @@ Judgment, not evidence. The standard that rests on this topic is
 
 ## Triggers for further research
 
-- Two products have run the standard for one full cycle: count how many open
-  items closed and how many of the tasks the weekly pass placed were done.
+- Two products have run the standard for one full cycle: count how many gaps
+  closed and how many of the tasks the weekly pass placed were done.
 - A study appears on strategy-document upkeep, or on context for agents doing
   planning work.
 - A vendor adds typed fields to documents, or changes a plan gate named in
