@@ -7,6 +7,8 @@
 // palette on a full-colour image, ...) and every byte after IEND. The pixel data is inflated
 // and deflated again into one IDAT: zlib ignores bytes after the end of its stream, so an IDAT
 // copied as is could carry hidden bytes. Each row keeps its filter, so the pixels are the same.
+// Because the pixels stay the same, a few bytes no viewer sees stay too: the colour under fully
+// transparent pixels, row padding bits, the filter choice and unused palette entries (MCR-5219).
 //
 // Error codes: not_png, broken_png, file_too_large, image_too_large.
 

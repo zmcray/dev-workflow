@@ -32,6 +32,23 @@ const refused = (fn, code, message) => assert.throws(fn, e => {
 })
 const hex = buf => crypto.createHash('sha256').update(buf).digest('hex')
 const mode = p => fs.statSync(p).mode & 0o777
+// Swaps in fs functions for one call, to stage what another capture does at a chosen moment.
+// The library reads the same fs object, so it sees the swap.
+const realWrite = fs.writeFileSync
+const realRename = fs.renameSync
+const intercept = (patch, run) => {
+  const saved = Object.fromEntries(Object.keys(patch).map(k => [k, fs[k]]))
+  Object.assign(fs, patch)
+  try {
+    return run()
+  } finally {
+    Object.assign(fs, saved)
+  }
+}
+// A lock another, live capture holds.
+const theirLock = `${process.pid} feedfacefeedface\n`
+// The pid of a process that has ended: a lock holding it was left by a capture that died.
+const deadPid = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout
 
 // ---------- made-up PNGs, byte by byte ----------
 
@@ -315,6 +332,14 @@ const driveReal = mk('drive-real')
 fs.symlinkSync(driveReal, path.join(home2, 'McRayDrive'))
 useEnv({ tmp: mk('drive-real', 'tmp'), home: home2 })
 refused(() => openScratchDir({ repo: 'demo-app', issue: 'DEMO-1' }), 'in_synced_folder')
+// $TMPDIR written in the /System/Volumes/Data form of a Mac path is the same place.
+const FIRM = '/System/Volumes/Data'
+if (process.platform === 'darwin' && fs.existsSync(FIRM + T)) {
+  const tmp = mk('home', 'McRayDrive', 'firm-tmp')
+  useEnv({ tmp: FIRM + tmp, home })
+  refused(() => openScratchDir({ repo: 'demo-app', issue: 'DEMO-1' }), 'in_synced_folder')
+  nothingMade(tmp)
+}
 // Reached through a symlink into one of them.
 const work = mk('home', 'Documents', 'Work', 'pics')
 const viaLink = mk('via-link')
@@ -373,8 +398,37 @@ age(path.join(rootS, 'stray.txt'), 25)
 fs.writeFileSync(path.join(rootS, '.not-plain'), 'x')
 age(path.join(rootS, '.not-plain'), 25)
 age(path.join(rootS, '.pictures-scratch'), 25)
+// A lock left in an old folder by a capture that died does not keep it from the sweep.
+fs.writeFileSync(path.join(old2, '.lock'), `${deadPid}\n`)
+age(path.join(old2, '.lock'), 25)
+age(old2, 25)
+// A folder the sweep moved aside and did not get to delete (it was cut off) goes after an hour.
+const graveOld = path.join(rootS, `.swept-${Date.now() - 2 * 3600 * 1000}-0a0a0a`)
+const graveNew = path.join(rootS, `.swept-${Date.now()}-0b0b0b`)
+fs.mkdirSync(graveOld)
+fs.writeFileSync(path.join(graveOld, 'a.png'), 'x')
+fs.mkdirSync(graveNew)
 const removed = sweepScratch()
 assert.deepEqual(removed.sort(), [oldDir, old2, ahead, path.join(rootS, 'stray.txt')].sort(), 'only entries over 24 hours from now are swept')
+assert.ok(!fs.existsSync(graveOld) && fs.existsSync(graveNew), 'a folder left half swept is cleared after an hour')
+fs.rmSync(graveNew, { recursive: true })
+// Once it holds an old folder's lock the sweep looks again, and keeps a folder a capture
+// committed to since its first look.
+const recheck = openScratchDir({ repo: 'demo-app', issue: 'RECHECK-1' })
+realWrite(path.join(recheck, 'old.png'), 'x')
+age(path.join(recheck, 'old.png'), 25)
+age(recheck, 25)
+let lockedOld = false
+intercept({ writeFileSync: (f, ...rest) => {
+  if (!lockedOld && String(f) === path.join(recheck, '.lock')) {
+    lockedOld = true
+    realWrite(path.join(recheck, 'new.png'), 'x')
+  }
+  return realWrite(f, ...rest)
+} }, () => sweepScratch())
+assert.ok(lockedOld, 'sanity: the sweep took the old folder\'s lock')
+assert.ok(fs.existsSync(path.join(recheck, 'new.png')), 'a folder written to since the first look is kept')
+assert.ok(!fs.readdirSync(rootS).some(n => n.startsWith('.swept-')), 'the sweep leaves nothing of what it deleted')
 assert.ok(fs.existsSync(recent), 'a folder 23 hours old is kept')
 assert.ok(fs.existsSync(busy), 'a folder with a file from the last hour is kept')
 assert.ok(fs.existsSync(path.join(rootS, '.pictures-scratch')) && fs.existsSync(path.join(rootS, '.not-plain')), 'names that are not plain are left alone')
@@ -419,7 +473,7 @@ const runFiles = dir => {
 }
 const rec = recordPictures({ dir: runDir, tool: 'web-capture', pictures: [web('today-before-1280', BEFORE, { details: { side: 'before' } }), web('today-after-1280', AFTER)] })
 const { marker, manifestPath, manifest: m } = runFiles(runDir)
-const fileOf = name => `${name}.${c.sha256.slice(0, 16)}.png`
+const fileOf = name => `${name.toLowerCase()}.${c.sha256.slice(0, 16)}.png`
 assert.match(marker.manifest, /^manifest\.[0-9a-f]{16}\.json$/)
 assert.deepEqual(fs.readdirSync(runDir).sort(), [MARKER, marker.manifest, fileOf('today-after-1280'), fileOf('today-before-1280')].sort(), 'pictures, manifest and marker, nothing else')
 assert.equal(MARKER, 'run-marker.json')
@@ -515,22 +569,44 @@ assert.deepEqual(fs.readdirSync(path.join(T, 'not-scratch', 'demo-app', 'DEMO-1'
 const pngPath = path.join(mk('shared'), 'shot.png')
 fs.writeFileSync(pngPath, dirty)
 const manifestUrl = pathToFileURL(path.join(LIB, 'manifest.mjs')).href
+// Each child waits for a shared start time, so the captures really do meet.
 const childCode = `import fs from 'node:fs'
 import { recordPictures } from ${JSON.stringify(manifestUrl)}
-recordPictures({ dir: process.env.DIR, tool: 'web-capture', pictures: [{ name: process.env.NAME, png: fs.readFileSync(process.env.PNG), source: 'fixtures', commit: '${BEFORE}', clock: '${CLOCK}', width: 1280 }] })`
-const child = (dir, name) => new Promise(resolve => {
-  const proc = spawn(process.execPath, ['--input-type=module', '-e', childCode], { env: { ...process.env, DIR: dir, NAME: name, PNG: pngPath }, stdio: ['ignore', 'ignore', 'pipe'] })
+const png = fs.readFileSync(process.env.PNG)
+while (Date.now() < Number(process.env.START)) {}
+recordPictures({ dir: process.env.DIR, tool: 'web-capture', pictures: [{ name: process.env.NAME, png, source: 'fixtures', commit: '${BEFORE}', clock: '${CLOCK}', width: 1280 }] })`
+const child = (dir, name, start) => new Promise(resolve => {
+  const proc = spawn(process.execPath, ['--input-type=module', '-e', childCode], { env: { ...process.env, DIR: dir, NAME: name, PNG: pngPath, START: String(start) }, stdio: ['ignore', 'ignore', 'pipe'] })
   let err = ''
   proc.stderr.on('data', d => { err += d })
   proc.on('close', status => resolve({ status, err }))
 })
+const together = async (dir, names) => {
+  const start = Date.now() + 300
+  const results = await Promise.all(names.map(n => child(dir, n, start)))
+  for (const r of results) assert.equal(r.status, 0, r.err)
+  return readRun(dir).pictures.map(x => x.name).sort()
+}
+const several = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}-${i + 1}`)
 for (let round = 0; round < 3; round++) {
   const dir = scratchDir({ repo: 'demo-app', issue: `RACE-${round}` })
-  const names = ['state-1', 'state-2', 'state-3', 'state-4']
-  const results = await Promise.all(names.map(n => child(dir, n)))
-  for (const r of results) assert.equal(r.status, 0, r.err)
-  assert.deepEqual(readRun(dir).pictures.map(x => x.name).sort(), names, `round ${round}: every capture is in the manifest`)
+  assert.deepEqual(await together(dir, several('state', 4)), several('state', 4), `round ${round}: every capture is in the manifest`)
   assert.ok(!fs.existsSync(path.join(dir, '.lock')), 'the lock is let go')
+}
+// A lock left by a capture that died is taken over by one waiting capture at a time.
+for (let round = 0; round < 20; round++) {
+  const dir = openScratchDir({ repo: 'demo-app', issue: `TAKEOVER-${round}` })
+  fs.writeFileSync(path.join(dir, '.lock'), `${deadPid}\n`)
+  assert.deepEqual(await together(dir, several('take', 6)), several('take', 6), `round ${round}: every capture after a dead one lands`)
+}
+// Captures that reopen a folder over 24 hours old at the same moment all land.
+for (let round = 0; round < 8; round++) {
+  const dir = openScratchDir({ repo: 'demo-app', issue: `STALE-${round}` })
+  recordPictures({ dir, tool: 'web-capture', pictures: several('old', 20).map(n => web(n, BEFORE)) })
+  for (const f of fs.readdirSync(dir)) age(path.join(dir, f), 25)
+  age(dir, 25)
+  const got = await together(dir, several('fresh', 4))
+  for (const n of several('fresh', 4)) assert.ok(got.includes(n), `round ${round}: ${n} landed in ${got}`)
 }
 
 // A capture cut off part way leaves the run as it was; a lock left behind is taken over.
@@ -541,7 +617,6 @@ fs.writeFileSync(path.join(cutDir, `first.${'0'.repeat(16)}.png`), good)
 fs.writeFileSync(path.join(cutDir, `manifest.${'0'.repeat(16)}.json`), '{"half": "written"}')
 fs.writeFileSync(path.join(cutDir, '.first.png.123.abc.tmp'), 'partial')
 assert.deepEqual(readRun(cutDir).pictures.map(x => x.sha256), committed.manifest.pictures.map(x => x.sha256), 'files written before the marker are not part of the run')
-const deadPid = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout
 fs.writeFileSync(path.join(cutDir, '.lock'), `${deadPid}\n`)
 recordPictures({ dir: cutDir, tool: 'web-capture', pictures: [web('second', AFTER)] })
 assert.deepEqual(readRun(cutDir).pictures.map(x => x.name), ['first', 'second'], 'a lock whose capture died is taken over')
@@ -550,6 +625,100 @@ fs.writeFileSync(path.join(cutDir, '.lock'), `${process.pid}\n`)
 fs.utimesSync(path.join(cutDir, '.lock'), hours(1), hours(1))
 recordPictures({ dir: cutDir, tool: 'web-capture', pictures: [web('third', AFTER)] })
 assert.equal(readRun(cutDir).pictures.length, 3, 'a lock held for an hour is taken over')
+
+// A capture that loses its lock while it writes (paused for over a minute, then taken over)
+// records nothing and leaves the new holder's lock alone.
+const lostDir = openScratchDir({ repo: 'demo-app', issue: 'DEMO-15' })
+recordPictures({ dir: lostDir, tool: 'web-capture', pictures: [web('kept', BEFORE)] })
+const lostLock = path.join(lostDir, '.lock')
+for (const [when, patch] of [
+  ['before its manifest is written', { writeFileSync: (f, ...rest) => {
+    if (path.basename(String(f)).startsWith('.manifest.')) realWrite(lostLock, theirLock)
+    return realWrite(f, ...rest)
+  } }],
+  ['while a picture is saved', { renameSync: (from, to) => {
+    if (!String(to).endsWith('.png')) return realRename(from, to)
+    realWrite(lostLock, theirLock)
+    fs.rmSync(from)
+    throw Object.assign(new Error(`ENOENT: no such file, rename '${from}'`), { code: 'ENOENT' })
+  } }],
+]) {
+  intercept(patch, () => refused(() => recordPictures({ dir: lostDir, tool: 'web-capture', pictures: [web('lost', AFTER)] }), 'busy', /took this folder over/))
+  assert.equal(fs.readFileSync(lostLock, 'utf8'), theirLock, `${when}: the new holder's lock is left alone`)
+  fs.rmSync(lostLock)
+  assert.deepEqual(readRun(lostDir).pictures.map(x => x.name), ['kept'], `${when}: nothing was recorded`)
+}
+
+// A retake that changes only the letter case, of the same picture, keeps it under the name
+// given last (on a Mac the disk ignores case, so the two names are one file).
+const caseDir = openScratchDir({ repo: 'demo-app', issue: 'DEMO-14' })
+assert.equal(recordPictures({ dir: caseDir, tool: 'web-capture', pictures: [web('Home', BEFORE)] }).pictures[0].file, fileOf('Home'), 'picture files are named in lower case')
+recordPictures({ dir: caseDir, tool: 'web-capture', pictures: [web('home', BEFORE)] })
+assert.deepEqual(readRun(caseDir).pictures.map(x => [x.name, x.file]), [['home', fileOf('home')]], 'one picture, under the name given last')
+assert.equal(recordPictures({ dir: caseDir, tool: 'web-capture', pictures: [web('next', AFTER)] }).pictures.length, 2, 'the folder takes the next capture')
+
+// A capture whose folder is swept between opening and locking it opens the folder again.
+const retryDir = scratchDir({ repo: 'demo-app', issue: 'DEMO-17' })
+let sweptAway = false
+intercept({ writeFileSync: (f, ...rest) => {
+  if (!sweptAway && String(f) === path.join(retryDir, '.lock')) {
+    sweptAway = true
+    fs.rmSync(retryDir, { recursive: true })
+  }
+  return realWrite(f, ...rest)
+} }, () => recordPictures({ dir: retryDir, tool: 'web-capture', pictures: [web('again', AFTER)] }))
+assert.ok(sweptAway, 'sanity: the folder was swept away')
+assert.deepEqual(readRun(retryDir).pictures.map(x => x.name), ['again'], 'the capture landed in the folder made again')
+// And a folder moved away while it is being opened is made again.
+const reopenDir = scratchDir({ repo: 'demo-app', issue: 'DEMO-19' })
+const realUtimes = fs.utimesSync
+let movedAway = false
+intercept({ utimesSync: (p, ...rest) => {
+  if (!movedAway && String(p) === reopenDir) {
+    movedAway = true
+    fs.rmSync(reopenDir, { recursive: true })
+  }
+  return realUtimes(p, ...rest)
+} }, () => openScratchDir({ repo: 'demo-app', issue: 'DEMO-19' }))
+assert.ok(movedAway, 'sanity: the folder was moved away')
+assert.equal(mode(reopenDir), 0o700, 'the folder was made again, owner-only')
+
+// A capture that loses its lock just after it commits leaves the new holder's files alone.
+const afterDir = openScratchDir({ repo: 'demo-app', issue: 'DEMO-18' })
+recordPictures({ dir: afterDir, tool: 'web-capture', pictures: [web('one', BEFORE)] })
+const afterLock = path.join(afterDir, '.lock')
+const theirFile = path.join(afterDir, '.their.png.1.tmp')
+intercept({ renameSync: (from, to) => {
+  realRename(from, to)
+  if (path.basename(String(to)) === MARKER) {
+    realWrite(afterLock, theirLock)
+    realWrite(theirFile, 'theirs')
+  }
+} }, () => recordPictures({ dir: afterDir, tool: 'web-capture', pictures: [web('two', AFTER)] }))
+assert.ok(fs.existsSync(theirFile), "the new holder's half-written file is left alone")
+assert.equal(fs.readFileSync(afterLock, 'utf8'), theirLock, "the new holder's lock is left alone")
+fs.rmSync(afterLock)
+assert.deepEqual(readRun(afterDir).pictures.map(x => x.name), ['one', 'two'], 'the commit itself stands')
+
+// Removing a folder waits for a capture still writing it.
+const holdDir = openScratchDir({ repo: 'demo-app', issue: 'DEMO-16' })
+const holder = spawn(process.execPath, ['-e', `const fs = require('node:fs')
+const path = require('node:path')
+const dir = ${JSON.stringify(holdDir)}
+fs.writeFileSync(path.join(dir, '.lock'), process.pid + ' holder\\n', { flag: 'wx' })
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400)
+fs.writeFileSync(path.join(dir, 'late.png'), 'x')
+fs.rmSync(path.join(dir, '.lock'))`], { stdio: ['ignore', 'ignore', 'pipe'] })
+let holderErr = ''
+holder.stderr.on('data', d => { holderErr += d })
+const holderDone = new Promise(resolve => holder.on('close', resolve))
+for (const until = Date.now() + 5000; !fs.existsSync(path.join(holdDir, '.lock')); ) {
+  assert.ok(Date.now() < until, 'sanity: the holder took the lock')
+  await new Promise(resolve => setTimeout(resolve, 5))
+}
+removeScratchDir(holdDir)
+assert.equal(await holderDone, 0, `the holder finished its write: ${holderErr}`)
+assert.ok(!fs.existsSync(holdDir), 'then the folder was removed')
 
 // The manifest and its marker hold together, each file matches its hash, and each came out of
 // the cleaner.

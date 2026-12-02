@@ -6,8 +6,9 @@
 //
 // One write commits a run: the marker, renamed into place last, names the manifest by its
 // hash, and pictures and manifests are named by their content. A capture cut off at any point
-// leaves the folder as it was before or as it is after, never half of each. A lock keeps two
-// captures from writing one folder at once.
+// leaves the folder as it was before or as it is after, never half of each. The folder's lock
+// (scratch.mjs) keeps two captures from writing it at once, and a capture that finds its lock
+// taken over before it commits records nothing.
 //
 // A library, not a command: nothing here cleans or labels a file on its own.
 //
@@ -18,7 +19,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cleanPng, isCleanPng, sha256 } from './png.mjs'
-import { checkOutputDir, openOutputDir } from './scratch.mjs'
+import { LOCK_FILES, checkOutputDir, openOutputDir, withFolderLock } from './scratch.mjs'
 
 // Practice data only: the repo's contract fixtures (web), CI's screenshot sets and the
 // tool's own simulator (iPhone).
@@ -26,9 +27,6 @@ export const SOURCES = Object.freeze(['fixtures', 'ci_screenshots', 'simulator']
 const WEB_SOURCES = new Set(['fixtures'])
 export const MARKER = 'run-marker.json'
 const MARKER_KIND = 'pictures-run'
-const LOCK = '.lock'
-const LOCK_WAIT_MS = 10_000
-const LOCK_STALE_MS = 60_000
 
 const FIELDS = new Set(['name', 'png', 'source', 'commit', 'clock', 'width', 'device', 'details'])
 const PICTURE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
@@ -42,8 +40,10 @@ const MAX_WIDTH = 4000
 const MAX_DETAILS = 4096
 
 const refuse = (code, message) => Object.assign(new Error(message), { code })
-const pictureFile = (name, hash) => `${name}.${hash.slice(0, 16)}.png`
 const key = name => name.toLowerCase()
+// Lower case, so a retake that changes only the name's case writes the same file, as the
+// Mac's disk would anyway.
+const pictureFile = (name, hash) => `${key(name)}.${hash.slice(0, 16)}.png`
 
 // A real moment: month 1 to 12, a day that month has, hours to 23, an offset to 14 hours.
 function validClock(clock) {
@@ -97,52 +97,6 @@ function checkPicture(p, n) {
   }
   const where = WEB_SOURCES.has(p.source) ? { width: p.width } : { device: p.device }
   return { name: p.name, source: p.source, commit: p.commit, clock: p.clock, ...where, details }
-}
-
-const SLEEP = new Int32Array(new SharedArrayBuffer(4))
-
-function lockIsStale(lock) {
-  let st
-  let pid
-  try {
-    st = fs.lstatSync(lock)
-    pid = Number.parseInt(fs.readFileSync(lock, 'utf8'), 10)
-  } catch {
-    return false
-  }
-  if (Date.now() - st.mtimeMs > LOCK_STALE_MS) return true
-  if (!Number.isInteger(pid) || pid <= 0) return false
-  try {
-    process.kill(pid, 0)
-    return false
-  } catch (e) {
-    return e.code === 'ESRCH'
-  }
-}
-
-// Runs fn while holding the folder's lock. A lock left by a capture that died is taken over.
-function withLock(dir, fn) {
-  const lock = path.join(dir, LOCK)
-  const deadline = Date.now() + LOCK_WAIT_MS
-  for (;;) {
-    try {
-      fs.writeFileSync(lock, `${process.pid}\n`, { flag: 'wx', mode: 0o600 })
-      break
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e
-    }
-    if (lockIsStale(lock)) {
-      fs.rmSync(lock, { force: true })
-      continue
-    }
-    if (Date.now() > deadline) throw refuse('busy', `${dir}: another capture is writing this folder`)
-    Atomics.wait(SLEEP, 0, 0, 20)
-  }
-  try {
-    return fn()
-  } finally {
-    fs.rmSync(lock, { force: true })
-  }
 }
 
 // Writes beside the target, then renames over it: a reader sees the old file or the new one.
@@ -251,19 +205,33 @@ export function recordPictures({ dir, tool, pictures } = {}) {
     return { entry, png: clean.png }
   })
 
-  const real = openOutputDir(dir)
-  return withLock(real, () => {
-    const before = readRegular(path.join(real, MARKER)) ? readCommitted(real).pictures : []
-    for (const old of before) {
-      if (!seen.has(key(old.name)) || (old.tool === tool && old.source === ready.find(r => key(r.entry.name) === key(old.name)).entry.source))
-        continue
-      throw refuse('name_taken', `${real}: "${old.name}" was recorded by ${old.tool} from ${old.source}; give this picture another name`)
+  // A sweep can move a folder over 24 hours old aside between opening and locking it: open it
+  // again, twice at most.
+  for (let attempt = 1; ; attempt++) {
+    const real = openOutputDir(dir)
+    try {
+      return withFolderLock(real, lock => commit(real, lock, tool, seen, ready))
+    } catch (e) {
+      if (attempt >= 3 || e.code !== 'ENOENT' || fs.existsSync(real)) throw e
     }
+  }
+}
+
+function commit(real, lock, tool, seen, ready) {
+  const lost = () => refuse('busy', `${real}: another capture took this folder over while this one was writing; nothing was recorded, take the pictures again`)
+  const before = readRegular(path.join(real, MARKER)) ? readCommitted(real).pictures : []
+  for (const old of before) {
+    if (!seen.has(key(old.name)) || (old.tool === tool && old.source === ready.find(r => key(r.entry.name) === key(old.name)).entry.source))
+      continue
+    throw refuse('name_taken', `${real}: "${old.name}" was recorded by ${old.tool} from ${old.source}; give this picture another name`)
+  }
+  const all = [...before.filter(e => !seen.has(key(e.name))), ...ready.map(r => r.entry)]
+  const manifest = jsonBytes({ version: 1, practice_data: true, pictures: all })
+  const manifestFile = `manifest.${sha256(manifest).slice(0, 16)}.json`
+  try {
     for (const { entry, png } of ready) writeAtomic(path.join(real, entry.file), png)
-    const all = [...before.filter(e => !seen.has(key(e.name))), ...ready.map(r => r.entry)]
-    const manifest = jsonBytes({ version: 1, practice_data: true, pictures: all })
-    const manifestFile = `manifest.${sha256(manifest).slice(0, 16)}.json`
     writeAtomic(path.join(real, manifestFile), manifest)
+    if (!lock.held()) throw lost()
     // The commit: until this rename lands, the folder's run is the one before.
     writeAtomic(path.join(real, MARKER), jsonBytes({
       version: 1,
@@ -273,14 +241,20 @@ export function recordPictures({ dir, tool, pictures } = {}) {
       manifest: manifestFile,
       manifest_sha256: sha256(manifest),
     }))
-    // Then clear what the run no longer names: replaced pictures, the old manifest, leftovers.
-    const keep = new Set([MARKER, LOCK, manifestFile, ...all.map(e => e.file)])
+  } catch (e) {
+    if (e.code !== 'busy' && !lock.held()) throw lost()
+    throw e
+  }
+  // Then clear what the run no longer names: replaced pictures, the old manifest, leftovers.
+  // Names compare in lower case, as the Mac's disk does.
+  const keep = new Set([MARKER, ...LOCK_FILES, manifestFile, ...all.map(e => e.file)].map(key))
+  if (lock.held()) {
     for (const name of fs.readdirSync(real)) {
       const file = path.join(real, name)
-      if (!keep.has(name) && !fs.lstatSync(file).isDirectory()) fs.rmSync(file, { force: true })
+      if (!keep.has(key(name)) && !fs.lstatSync(file).isDirectory()) fs.rmSync(file, { force: true })
     }
-    return { dir: real, pictures: all.map(e => ({ ...e, path: path.join(real, e.file) })) }
-  })
+  }
+  return { dir: real, pictures: all.map(e => ({ ...e, path: path.join(real, e.file) })) }
 }
 
 // Reads a scratch folder's run back for the attach. Refuses a folder with no run marker
@@ -290,14 +264,20 @@ export function recordPictures({ dir, tool, pictures } = {}) {
 // not list are not part of the run.
 export function readRun(dir) {
   const real = checkOutputDir(dir)
-  if (!fs.existsSync(real)) throw refuse('no_marker', `${real}: no such folder; only pictures a capture tool took can be attached`)
-  return withLock(real, () => {
-    const { marker, pictures } = readCommitted(real)
-    return {
-      dir: real,
-      tool: marker.tool,
-      written_at: marker.written_at,
-      pictures: pictures.map(e => ({ ...e, path: path.join(real, e.file) })),
-    }
-  })
+  try {
+    return withFolderLock(real, () => {
+      const { marker, pictures } = readCommitted(real)
+      return {
+        dir: real,
+        tool: marker.tool,
+        written_at: marker.written_at,
+        pictures: pictures.map(e => ({ ...e, path: path.join(real, e.file) })),
+      }
+    })
+  } catch (e) {
+    // No such folder, or it was swept just now.
+    if (e.code === 'ENOENT' && !fs.existsSync(real))
+      throw refuse('no_marker', `${real}: no such folder; only pictures a capture tool took can be attached`)
+    throw e
+  }
 }
