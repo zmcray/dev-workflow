@@ -35,6 +35,7 @@ jobs:
       - run: bash templates/vercel-ignore.test.sh
       - run: bash scripts/agent-check-rule.test.sh
       - run: bash scripts/decision-batch-rule.test.sh
+      - run: bash scripts/caspian-client-red-team-rule.test.sh
 
   guards:
     uses: ./.github/workflows/guards.yml

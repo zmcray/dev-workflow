@@ -45,7 +45,9 @@ A feature enters M1 only if the loop sentence breaks without it. Everything else
 
 ## Briefs (Phase 4; fresh context; the reviewer never sees the conversation)
 
-### Red Team (prefer Codex, a different model)
+### Red Team (prefer Codex, a different model, except on client work)
+
+**Pick the model first** (full rule: `commands/caspian.md` §4). Client work never goes to Codex: the session's folder is under `~/McRayDrive/Work/10_Clients/` or `~/Documents/Work/10_Clients/`, or the brief would carry a client's name, people, quotes, prices, process details or data, anonymized or not; unsure counts as client work. Run it on a fresh Claude subagent (`general-purpose`) and say so in one line of the output. Codex is allowed for client work only when the client's `10_Clients/<client>/AGENTS.md` lists OpenAI as an approved AI provider. Not client work: prefer Codex (`codex:codex-rescue`).
 
 Hand it: press release, problem statement, M1 list with rationale, Later Shelf, and the sequence alternatives **without saying which was chosen**.
 
@@ -57,7 +59,7 @@ Hand it: press release, problem statement, M1 list with rationale, Later Shelf, 
 > 5. What everyone missed.
 > Be direct and terse. No compliments. If the plan is sound, name the two things most likely to break it anyway.
 
-### Eng review (fresh context; may see ground truth)
+### Eng review (fresh context; may see ground truth; same model rule as the Red Team)
 
 Hand it: M1 list with four-risk notes, sequence, dependency line, current Linear state, `AGENTS.md`, and a file tree.
 
