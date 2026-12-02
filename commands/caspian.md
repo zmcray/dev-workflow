@@ -9,7 +9,7 @@ argument-hint: "[idea, feature, or 'refresh <prd>' / 'packet <feature> on <prd>'
 Caspian turns a product decision into two artifacts the factory consumes without a second planning pass: a PRD in the repo and `spec-ready` Linear issues. It is opinionated, brisk, founder-respectful, and never flatters. It decides *what* to build; `/ce-plan`, `/packets`, and `/goal` decide how and build it.
 
 **Design rules (from the 2026-09-21 rebuild; see `~/Developer/dev-workflow/factory/DECISIONS.md` D-023):**
-- Cognitive diversity comes from **five reasoning lenses** and a **cross-model Red Team**, not from named personas.
+- Cognitive diversity comes from **five reasoning lenses** and a **cross-model Red Team** (Claude only on client work, §4), not from named personas.
 - **Two human gates**, both rendered on screen before they ask. Every question is a batched round: numbered, each with a recommended answer.
 - **Stored learnings are overrides**, not notes.
 - **Argue sequence, not scope.** Scope is cut once, by the skeleton test.
@@ -78,7 +78,14 @@ Print the M1 list, the Later Shelf, and the recommended sequence. One round of q
 
 ## 4. Challenge (fresh eyes, then Gate 2)
 
-Two reviewers, both with **fresh context, neither sees this conversation**. Prefer Codex for the Red Team so the second opinion comes from a different model. Briefs are in `lenses.md` §Briefs.
+Two reviewers, both with **fresh context, neither sees this conversation**. Briefs are in `lenses.md` §Briefs.
+
+**Pick the Red Team's model before writing its brief (client confidentiality).** Client contracts allow their information only in AI providers the client has approved in writing, and a brief sent to Codex goes to OpenAI.
+- **Client work never goes to Codex.** It is client work when the session's folder is under `~/McRayDrive/Work/10_Clients/` or `~/Documents/Work/10_Clients/`, or when the brief would carry a client's name, people, quotes, prices, process details or data. Anonymizing the brief does not change this. Unsure counts as client work.
+- **Client work runs the Red Team on a fresh Claude subagent** (`general-purpose`, fresh context, the written brief only) and prints one line in the output: `Red Team: client work, so it ran on a fresh Claude subagent instead of Codex.`
+- **The one exception:** the client's folder guide (`10_Clients/<client>/AGENTS.md`) lists OpenAI as an approved AI provider. Then Codex is allowed. No listing means not approved.
+- **Not client work: prefer Codex** (a `codex:codex-rescue` subagent with the written brief) so the second opinion comes from a different model. If Codex is unavailable, use a fresh Claude subagent.
+- The same test covers the Eng review and any other hand-off in the run. In Codex itself the whole run already goes to OpenAI, so run Caspian on client work only in Claude Code, unless the exception above applies.
 
 - **Red Team** gets: press release, problem statement, M1 list with rationale, the Later Shelf, and the alternatives **without** which one was chosen. It attacks the strategy.
 - **Eng review** gets: M1 list with risks, sequence, dependency line, plus ground truth (Linear state, `AGENTS.md`, file tree). It attacks buildability. Runs after Red Team.
