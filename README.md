@@ -2,7 +2,7 @@
 
 Canonical home for the cross-tool product build workflow. Keeps how-an-issue-gets-built consistent across coding tools (Claude Code, Codex, Cursor, Copilot, Gemini CLI). The workflow logic lives here once and deploys to every repo, so switching tools changes nothing.
 
-Lives at `~/Developer/dev-workflow` (private GitHub repo). Dev infrastructure sits with the code, version-controlled, edited in CC.
+Lives at `~/Developer/dev-workflow` (**public** GitHub repo: anyone can read every file, commit and PR, so never put a secret or a client's name, people, prices or data here). Dev infrastructure sits with the code, version-controlled, edited in CC.
 
 **This is the one source of truth for the factory.** The `software-factory` repo was merged in on 2026-10-09: its manual, dispatch map, sort rules, decisions, templates and skills now live under `factory/`, and that repo is archived. Start at `factory/README.md` for the factory itself.
 
