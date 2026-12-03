@@ -1,6 +1,6 @@
 // Picture tools: the repo's `pictures` block (Picture taking plan, D9, U5). Every picture
 // tool reads its settings here, so a change cannot widen its own rules: the block comes from
-// the default branch's .linear-project.json (`git show origin/<default branch>:...`), never
+// the default branch's .linear-project.json (`git show refs/remotes/origin/<branch>:...`), never
 // from the working tree or an exported commit. `--config <file>` is the one override, for
 // the tools' own checks before a repo's block has merged.
 //
@@ -227,7 +227,10 @@ export function fixtureBodySettings(iphone) {
 const git = (repoDir, args) => gitRun(repoDir, args)
 
 // The default branch as origin knows it locally: origin/HEAD, else origin/main, else
-// origin/master. Nothing is fetched. Returns { name, ref }.
+// origin/master. Nothing is fetched. Returns { name, ref, fullRef }: name is the branch's
+// name for GitHub's API, ref (origin/<name>) is for messages only, and fullRef
+// (refs/remotes/<ref>) is the one to hand git, since git resolves a short name as a tag, then
+// a local branch, before the remote branch.
 export function defaultBranch(repoDir) {
   const head = git(repoDir, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])
   const candidates = []
@@ -235,8 +238,13 @@ export function defaultBranch(repoDir) {
   candidates.push('origin/main', 'origin/master')
   for (const ref of candidates) {
     if (!/^origin\/[A-Za-z0-9._/-]+$/.test(ref)) continue
-    if (git(repoDir, ['rev-parse', '--verify', '--quiet', `refs/remotes/${ref}^{commit}`]).status === 0)
-      return { name: ref.slice('origin/'.length), ref }
+    const fullRef = `refs/remotes/${ref}`
+    // show-ref --verify takes the exact ref only. When that ref is missing, rev-parse falls
+    // back to git's search order, and a tag or local branch NAMED refs/remotes/origin/main
+    // would stand in for the branch.
+    if (git(repoDir, ['show-ref', '--verify', '--quiet', fullRef]).status !== 0) continue
+    if (git(repoDir, ['rev-parse', '--verify', '--quiet', `${fullRef}^{commit}`]).status === 0)
+      return { name: ref.slice('origin/'.length), ref, fullRef }
   }
   throw refuse('no_default_branch', `${repoDir}: no origin default branch found (origin/HEAD, origin/main, origin/master); fetch origin first`)
 }
@@ -269,8 +277,8 @@ export function readPicturesConfig({ repoDir, configFile } = {}) {
     if (!isObject(raw)) throw refuse('cannot_open', `--config ${file}: no pictures block`)
     return { pictures: checkPicturesBlock(raw), source: { from: 'file', path: file } }
   }
-  const { ref } = defaultBranch(repoDir)
-  const shown = git(repoDir, ['show', `refs/remotes/${ref}:${PROJECT_FILE}`])
+  const { ref, fullRef } = defaultBranch(repoDir)
+  const shown = git(repoDir, ['show', `${fullRef}:${PROJECT_FILE}`])
   if (shown.status !== 0) throw refuse('cannot_open', `${ref} has no ${PROJECT_FILE}, so this repo has no pictures block`)
   const json = parseJson(shown.stdout, `${ref}:${PROJECT_FILE}`)
   if (!isObject(json) || json.pictures === undefined) throw refuse('cannot_open', `${ref}:${PROJECT_FILE} has no pictures block`)
