@@ -105,7 +105,30 @@ has "an objective row is searched for a duplicate" "$mc" 'for a duplicate'
 has "one Bug per root cause" "$mc" 'one Bug per root cause'
 has "the Bug goes in the epic's hardening milestone with its labels" "$mc" "epic's \`hardening\` milestone, the screenshot, \`Bug\`, one \`flow:\*\` label and a priority"
 has "an objective row stays out of the ask" "$mc" 'stays out of the ask'
-has "a taste row goes to Zack in the one ask" "$mc" '^\*\*The one ask\.\*\* Taste and cannot-check rows go to Zack together.*other-morning-check'
+has "a taste row goes to Zack in the one ask" "$mc" '^\*\*The one ask\.\*\* Taste rows and the cannot-check rows still left go to Zack together.*other-morning-check'
+
+# ── doc guards: the one ask is written in plain words, after the agent's own second look ──
+
+second=$(section "**Before a row stays" "**A flagged row is objective")
+has "a cannot-check row first gets the PR's own screenshots" "$second" "The PR's own screenshots"
+has "the iPhone CI screenshot set is one of them" "$second" 'scripts/pictures/phone-ci-fetch\.mjs'
+has "screenshots that pass make the row checked-by-agent" "$second" "the row is \`checked-by-agent\`, note \`checked from the PR's screenshots\`"
+has "screenshots that pass file no ask" "$second" "checked from the PR's screenshots\`[^.]*; no ask"
+has "a row not live yet is no ask" "$second" '\*\*Not live yet\.\*\*.* is no ask'
+has "a row not live yet goes on the status update only" "$second" "Note \`not live yet: <what turns it on>\`; it goes on the status update only"
+one=$(section "**The one ask.**" "**On the status update.**")
+has "the ask says what he is deciding in everyday words" "$one" "^- \*\*\`ask\`:\*\* what he is deciding, in everyday words"
+has "each step says what changed, where, and the one decision" "$one" 'what changed for him, where he will see it, and the one thing to decide'
+has "a step's open action goes to the screen when it has a URL" "$one" 'goes to the screen when it has a URL'
+has "no issue IDs, PR numbers or native app on the face" "$one" '\*\*Never on the ask or a step.s text:\*\* issue IDs, PR numbers.*"native app"'
+has "those go in the links and the prompt" "$one" "Those go in the actions' links and in \`prompt_md\`"
+has "the one ask keeps its key" "$one" 'key `other-morning-check`'
+lacks "no step template starts with an issue ID" "$one" '`MCR-… <criterion'
+lacks "no step template carries a cannot-check reason" "$one" 'cannot check \(<reason>\)'
+has "the status update shows a row not live yet" "$(cat "$RULES")" '\(not live yet: <what turns it on>\)'
+has "day sessions take the same second look" "$(cat "$ROOT/rules/build.md")" "Morning check's second look"
+has "the manual tells Zack the ask is in plain words" "$(cat "$ROOT/factory/MANUAL.md")" 'what changed for you, where to see it, and what to decide'
+has "the decision log records the plain-words ask" "$(cat "$ROOT/factory/DECISIONS.md")" '^## D-048: .*plain words'
 has "a taste row is a difference with nothing broken" "$mc" 'the build and the canvas differ and nothing is broken'
 has "taste is every flagged row that is not objective" "$mc" '^- \*\*Taste:\*\* every other flagged row'
 has "a pass stops filing after 5 Bugs and lists the rest" "$mc" 'After 5 Bugs in a pass, file no more: the rest are only listed'
