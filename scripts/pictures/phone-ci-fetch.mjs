@@ -45,6 +45,10 @@
 //   - Which repo: owner/name comes from origin's URL in the repo's own git config, on
 //     github.com only (lib/github.mjs). No flag can name another repo or host. A repo whose
 //     origin points at another github.com repo is fetched from there.
+//   - Which commit: refused (not_on_default_branch), before any gh call, unless the merge
+//     commit is an ancestor of refs/remotes/origin/<default branch> in the local repo (the
+//     full ref, and only when that exact ref exists, so a tag or local branch named
+//     "origin/main" or "refs/remotes/origin/main" cannot stand in; lib/config.mjs).
 //   - Which runs: a run counts only when its repo is this one, its branch is the default
 //     branch, its workflow file is the block's, its event is push, schedule or
 //     workflow_dispatch, and its head commit is the merge commit (after) or a strict ancestor
@@ -603,8 +607,8 @@ async function fetchPictures(argv, { cwd, env, github, stderr, limits, now, star
   const re = patternRegex(ip.artifact_pattern)
   const merge = resolveCommit(repoDir, o.commit, { env })
   const branch = defaultBranch(repoDir)
-  if (!isAncestor(repoDir, merge, branch.ref, env))
-    throw refuse('not_on_default_branch', `not_on_default_branch: ${merge.slice(0, 12)} is not on ${branch.ref} as this repo knows it; fetch origin, or name the merge commit on the default branch`)
+  if (!isAncestor(repoDir, merge, branch.fullRef, env))
+    throw refuse('not_on_default_branch', `not_on_default_branch: ${merge.slice(0, 12)} is not on ${branch.fullRef} as this repo knows it; fetch origin, or name the merge commit on the default branch`)
 
   // A reused --out: refuse before any gh call when it holds a named shot from elsewhere.
   // Another tool's picture under one of these names is the library's to refuse.
