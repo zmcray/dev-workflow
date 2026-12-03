@@ -64,5 +64,17 @@ Hold the bar the template sets: open the URL before asking for its value, use `a
 - `bash -n <script>`; run `shellcheck` if available.
 - `chmod +x <script>`.
 - Don't run it end-to-end yourself: it opens browsers and blocks on human input. Trace it statically instead: every value from step 1 is captured and lands where step 1 said, and every `set_secret` name exactly matches a `secrets.*` reference in CI.
-- Tell the user how to run it. If it's a repeatable setup path, commit it and link it from the README so the next person runs the script instead of asking an AI.
+- Tell the user how to run it, only once it is on their machine (**Hand over only what is on their machine**, below). If it's a repeatable setup path, commit it and link it from the README so the next person runs the script instead of asking an AI.
 - Write down the agent's verify list (each check and the tool that runs it) where the next agent finds it: the issue comment for a committed wizard, the chat otherwise. When the person comes back, run every check yourself and report pass or fail. Never ask them to check.
+
+## Hand over only what is on their machine
+
+The person runs a wizard from the repo's main checkout: its own folder under `~/Developer/`, never a worktree under `.claude/worktrees/` or a scratch path. That folder is often behind GitHub or on an old branch, so a relative `bash scripts/wizards/<file>.sh` fails with "No such file" even after the wizard merged. That was every missing-file case in the 2026-10-17 to 2026-12-01 audit. A wizard run from a worktree also writes its `.env` there, not where the app reads it. So before any hand-off (a chat message, a Pulse ask, a `Wizard:` line on an issue):
+
+- **On the default branch.** A committed wizard's PR is merged first (merge on green). Never hand over a wizard that lives only on a branch or in a worktree.
+- **Then check the main checkout.** Run `git -C <main checkout> fetch`. If it is on the default branch with a clean tree, fast-forward it (`git -C <main checkout> pull --ff-only`) and check the exact file with `test -f <main checkout>/scripts/wizards/<file>.sh`, in the same turn as the hand-off.
+- **The full command.** In chat, hand over the absolute form that starts at the repo root: `cd ~/Developer/<repo> && bash scripts/wizards/<file>.sh`.
+- **When the folder cannot move, run it from the default branch.** The main checkout is on another branch, has uncommitted work, or another worktree holds the default branch: leave the folder alone, check the file with `git -C <main checkout> cat-file -e origin/<default>:scripts/wizards/<file>.sh`, and hand over `cd ~/Developer/<repo> && bash <(git show origin/<default>:scripts/wizards/<file>.sh)`. It still runs from the repo root, so `.env` lands in the right place.
+- **A Pulse ask** keeps its fixed `wizard` field (`bash scripts/wizards/<file>.sh`), and its prompt gives the full command above.
+
+A one-run wizard that is never committed follows the same rule: save it at an absolute path outside any worktree, check it with `test -f`, and hand over `cd <repo root> && bash <absolute path>`.

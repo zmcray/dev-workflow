@@ -162,7 +162,7 @@ Only when Step 1 item 5 found the default branch red. Fixing it is the night's f
 
 Before the first chunk, so the human batch is ready even on a short night. Find the project's open `gate:human` issues whose human step is a **procedure** (`~/Developer/dev-workflow/rules/chunks.md` > Wizards for human procedures) and that have no `Wizard:` line in the description or comments. A `Human gate:` line without a `procedure:`, `judgment:` or `approval:` prefix is classified from its wording; unsure means judgment, no wizard. An approval never gets a wizard, and neither does a `procedure:` line whose only step is authorizing an apply (D-040). **Apply the bar before writing anything** (`chunks.md` > Wizards for human procedures, D-045): a `procedure:` label alone never earns a wizard. One is written only for a procedure that is long or unfamiliar: a secret to type silently, several vendor screens to walk, or a value to capture and write somewhere. For a procedure below the bar (hands steps that fit in five lines or fewer, nothing to capture), write no script: comment `Wizard: none` on the issue with the hands steps under it, so the next night skips it, and those steps become the runbook of its ask (Step 4 > Human step after the build). Highest priority first, at most 5 wizards a night; the rest wait for tomorrow.
 
-For each procedure that clears the bar, write the wizard with the `wizard` skill (unattended rules in `~/Developer/dev-workflow/rules/chunks.md`), all of them in one `chore:` PR that names no issue ID anywhere (branch, title, commit subjects or body: the AGENTS.md core, Never list), so no issue is started by it. Merge on green, then comment the PR URL and `Wizard: bash scripts/wizards/<file>.sh` on each issue with the stage list. Record `"wizards": [{ "issue", "file" }]` in the ledger. A red wizard PR is not a hard stop: close it, note it in the ledger, and start the shift.
+For each procedure that clears the bar, write the wizard with the `wizard` skill (unattended rules in `~/Developer/dev-workflow/rules/chunks.md`), all of them in one `chore:` PR that names no issue ID anywhere (branch, title, commit subjects or body: the AGENTS.md core, Never list), so no issue is started by it. Merge on green. Then fast-forward the repo's main checkout when it is on the default branch with a clean tree, and check each file with `test -f` there (`wizard` skill > Hand over only what is on their machine). Only then comment the PR URL and `Wizard: bash scripts/wizards/<file>.sh` on each issue with the stage list. A main checkout that cannot be fast-forwarded is left alone; the ask's prompt then gives the run-from-the-default-branch command from that section. Record `"wizards": [{ "issue", "file" }]` in the ledger. A red wizard PR is not a hard stop: close it, note it in the ledger, and start the shift.
 
 ## Step 3c: Draw the missing canvases
 
@@ -403,7 +403,7 @@ Nothing else closes an ask. Zack closes the rest in Pulse.
 
 ```
 <What to do, in one sentence.> This is <MCR-123>: <issue title>.
-<With a wizard: Run `bash scripts/wizards/<file>.sh` from the repo root and follow its stages.>
+<With a wizard: Run `cd ~/Developer/<repo> && bash scripts/wizards/<file>.sh` and follow its stages.>
 <Context the next session needs, one or two lines: the PR, the park comment, the options for a decision.>
 Done looks like: <done_when>.
 Report back on <MCR-123>: what you did and anything that surprised you.
