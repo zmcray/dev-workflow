@@ -15,12 +15,11 @@
 //     is used. This narrows what an unpaused request (a WebSocket, a beacon) can reach; it is
 //     not a network sandbox: an address written as a number, on loopback included, still
 //     resolves.
-//   - A WebSocket cannot be paused. The handler hears of it when it opens, and every document
-//     and worker script response is held and answered again with its own body plus a
-//     connect-src policy (setup.connectSrc), so the page and its workers cannot open one to
-//     another origin or another loopback port. (Adding the header with Fetch.continueResponse
-//     is not enough: Chromium does not enforce a policy added that way.) A response whose body
-//     cannot be read is aborted.
+//   - A WebSocket cannot be paused. The handler hears of it when it opens (kind 'websocket'),
+//     and the tool stops the capture for one to another origin or loopback port, but its
+//     opening handshake may already have reached that address. No content policy is added to
+//     the page: one would block a refused request inside the page, where the handler never
+//     hears of it, so the capture would not stop.
 //   - Cookies: the profile starts empty, and cookies are not blocked. A cookie a host sets
 //     during the capture shows in the Cookie header of the next paused request to it, where
 //     the handler can drop it; whether Chromium adds it back after the pause is not checked,
@@ -28,16 +27,16 @@
 //   - Every DevTools call is bounded (callTimeoutMs) and fails with capture_failed.
 //
 //   findBrowser({ configured, home, systemPaths }) -> executable path
-//   launchBrowser({ executable, profileDir, allowHosts, path, onGroup, ...timeouts })
+//   launchBrowser({ executable, profileDir, allowHosts, path, onGroup, termGraceMs, ...timeouts })
 //     -> { pgid, newPage(setup), close() }
-//     setup: { width, height, scale, clock (epoch ms), timezone, reducedMotion, connectSrc }
+//     setup: { width, height, scale, clock (epoch ms), timezone, reducedMotion }
 //   page: onRequest(handler), goto(url), settle({ timeoutMs, shouldStop }),
 //         click(selector) -> found, screenshot({ maxSide }) -> PNG Buffer, close()
 //   handler(request) gets { url, method, headers, isNavigation, kind: 'document' | 'fetch' |
 //     'websocket' | 'popup', redirectedFrom } and returns { action: 'fulfill', status,
 //     headers, body } | { action: 'continue', headers? } | { action: 'abort' }.
 //   Pure parts, exported for tests: browserArgs, launchEnv, pausedToRequest,
-//   webSocketToRequest, decisionToCommand, handlePaused, withPolicy, pinClockScript,
+//   webSocketToRequest, decisionToCommand, handlePaused, pinClockScript,
 //   hostResolverRules.
 //
 // Error codes: no_browser, browser_failed, capture_failed.
@@ -193,13 +192,6 @@ export function webSocketToRequest(params) {
 
 const headerList = headers => Object.entries(headers ?? {}).map(([name, value]) => ({ name, value: String(value) }))
 
-// A response's headers with a connect-src policy added (a second policy only narrows). The
-// body is sent again decoded, so its encoding and length headers go.
-const RESENT = new Set(['content-encoding', 'content-length', 'transfer-encoding'])
-export function withPolicy(responseHeaders = [], connectSrc) {
-  return [...responseHeaders.filter(h => !RESENT.has(String(h.name).toLowerCase())), { name: 'Content-Security-Policy', value: `connect-src ${connectSrc}` }]
-}
-
 // The DevTools command that carries out a decision for one paused request.
 export function decisionToCommand(params, decision) {
   const requestId = params.requestId
@@ -214,28 +206,8 @@ export function decisionToCommand(params, decision) {
   return ['Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }]
 }
 
-// One paused event to the command to send. At the response stage (a document's or a worker
-// script's response, held to add the connect-src policy) the request was already judged: the
-// response is answered again with its body (getBody) and the policy. A redirect or a failed
-// response goes on as it is; a body that cannot be read aborts it. A handler that throws
-// aborts the request.
-export async function handlePaused(params, handler, { connectSrc, getBody } = {}) {
-  if (params.responseStatusCode !== undefined || params.responseErrorReason !== undefined) {
-    const status = params.responseStatusCode
-    if (params.responseErrorReason !== undefined || !connectSrc || (status >= 300 && status < 400)) return ['Fetch.continueResponse', { requestId: params.requestId }]
-    let got
-    try {
-      got = await getBody(params.requestId)
-    } catch {
-      return ['Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }]
-    }
-    return ['Fetch.fulfillRequest', {
-      requestId: params.requestId,
-      responseCode: status,
-      responseHeaders: withPolicy(params.responseHeaders, connectSrc),
-      body: got.base64Encoded ? got.body : Buffer.from(got.body ?? '').toString('base64'),
-    }]
-  }
+// One paused event to the command to send. A handler that throws aborts the request.
+export async function handlePaused(params, handler) {
   let decision
   try {
     decision = await handler(pausedToRequest(params))
@@ -264,17 +236,18 @@ const groupAlive = pgid => {
   }
 }
 
-async function endGroup(pgid) {
+// TERM to the whole group, then KILL once graceMs pass.
+async function endGroup(pgid, graceMs = 3000) {
   if (!groupAlive(pgid)) return
   killGroup(pgid, 'SIGTERM')
-  for (let i = 0; i < 30 && groupAlive(pgid); i++) await sleep(100)
+  for (const end = Date.now() + graceMs; Date.now() < end && groupAlive(pgid);) await sleep(50)
   killGroup(pgid, 'SIGKILL')
 }
 
 // Starts the browser in its own process group. Its profile and HOME are inside profileDir.
 export async function launchBrowser({
   executable, profileDir, allowHosts = [], path: pathVar = process.env.PATH,
-  startTimeoutMs = 20_000, connectTimeoutMs = 10_000, callTimeoutMs = 30_000, onGroup = () => {},
+  startTimeoutMs = 20_000, connectTimeoutMs = 10_000, callTimeoutMs = 30_000, termGraceMs = 3000, onGroup = () => {},
 } = {}) {
   fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 })
   const home = path.join(profileDir, 'home')
@@ -288,7 +261,7 @@ export async function launchBrowser({
   if (pgid) onGroup(pgid)
   const fail = async e => {
     child.stderr?.destroy()
-    await endGroup(pgid)
+    await endGroup(pgid, termGraceMs)
     throw e
   }
   let stderr = ''
@@ -328,7 +301,7 @@ export async function launchBrowser({
       await cdp.send('Browser.close', {}, undefined, 2000).catch(() => {})
       cdp.close()
       child.stderr?.destroy()
-      await endGroup(pgid)
+      await endGroup(pgid, termGraceMs)
     },
   }
 }
@@ -400,19 +373,14 @@ async function connect(wsUrl, { connectTimeoutMs, callTimeoutMs }) {
   }
 }
 
-// Every request at the request stage; documents and worker scripts (type Other) again at the
-// response stage, for the connect-src policy.
-const FETCH_PATTERNS = [
-  { urlPattern: '*', requestStage: 'Request' },
-  { urlPattern: '*', resourceType: 'Document', requestStage: 'Response' },
-  { urlPattern: '*', resourceType: 'Other', requestStage: 'Response' },
-]
+// Every request, at the request stage.
+const FETCH_PATTERNS = [{ urlPattern: '*', requestStage: 'Request' }]
 
 async function openPage(cdp, setup, { callTimeoutMs }) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true })
   const send = (method, params, sid = sessionId) => cdp.send(method, params, sid)
-  const { width, height, scale = 1, clock, timezone, reducedMotion = true, connectSrc = null } = setup
+  const { width, height, scale = 1, clock, timezone, reducedMotion = true } = setup
   let handler = async () => ({ action: 'abort' })
   const sessions = new Set([sessionId])
   const inflight = new Map()
@@ -453,8 +421,7 @@ async function openPage(cdp, setup, { callTimeoutMs }) {
       for (const [k, v] of inflight) if (v.sid === params.sessionId) inflight.delete(k)
     } else if (method === 'Fetch.requestPaused') {
       touch()
-      const getBody = requestId => send('Fetch.getResponseBody', { requestId }, msg.sessionId)
-      const [m, p] = await handlePaused(params, h => handler(h), { connectSrc, getBody })
+      const [m, p] = await handlePaused(params, h => handler(h))
       await send(m, p, msg.sessionId).catch(() => {})
     } else if (method === 'Network.webSocketCreated') {
       touch()

@@ -20,6 +20,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import zlib from 'node:zlib'
 import { spawn, spawnSync } from 'node:child_process'
+import http from 'node:http'
 import { pathToFileURL } from 'node:url'
 
 const HERE = process.env.HERE
@@ -37,6 +38,8 @@ process.on('exit', () => {
 })
 const mk = (...p) => { const d = path.join(T, ...p); fs.mkdirSync(d, { recursive: true }); return d }
 // The tool's scratch folders and exported copies go under TMPDIR; HOME holds the npm cache.
+// The real home, read before HOME is replaced: the opt-in real-browser cases look there.
+const REAL_HOME = os.homedir()
 const TMP = mk('tmp')
 const HOME = mk('home')
 process.env.TMPDIR = TMP
@@ -149,9 +152,14 @@ ${WALK}
 const arg = n => process.argv[process.argv.indexOf(n) + 1]
 const has = f => process.argv.includes(f)
 const log = o => fs.appendFileSync(${JSON.stringify(LOG)}, JSON.stringify(o) + '\\n')
+// A file of the folder by its path (scripts as JavaScript); /missing... answers 404; any
+// other path gets index.html.
 const serve = () => http.createServer((req, res) => {
-  res.setHeader('content-type', 'text/html')
-  res.end(fs.readFileSync('index.html'))
+  const p = decodeURIComponent(new URL(req.url, 'http://x').pathname).slice(1)
+  if (p.startsWith('missing')) { res.statusCode = 404; res.end('missing'); return }
+  const file = p && !p.includes('..') && fs.existsSync(p) && fs.statSync(p).isFile() ? p : 'index.html'
+  res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/html')
+  res.end(fs.readFileSync(file))
 }).listen(Number(arg('--port')), has('--bind-all') ? '0.0.0.0' : arg('--host'))
 const rest = process.argv.slice(2).filter(a => !['--first-exits', '--other-group', '--leave-child'].includes(a))
 if (has('--child')) {
@@ -350,7 +358,8 @@ async function capture(repo, args, { browser = stubBrowser(), env = PARENT_ENV, 
     cwd,
     env,
     browser: browser ?? undefined,
-    limits,
+    // A short TERM grace keeps the cases that wait it out quick; the default is 3 s.
+    limits: { termGraceMs: 300, ...limits },
     stdout: { write: s => { stdout += s } },
     stderr: { write: s => { stderr += s } },
   })
@@ -933,7 +942,7 @@ await test('the clock and time zone come from the block; reduced motion is asked
     assert.equal(s.timezone, BLOCK.web.timezone)
     assert.equal(s.reducedMotion, true)
     assert.equal(s.width, 1280)
-    assert.match(s.connectSrc, /^'self' ws:\/\/127\.0\.0\.1:\d+ https:\/\/fonts\.example-cdn\.test https:\/\/static\.example-cdn\.test$/)
+    assert.equal(s.connectSrc, undefined, 'no content policy is put on the page')
   }
   for (const l of r.browser.log.launches) assert.deepEqual(l.allowHosts, BLOCK.web.allow_hosts)
 })
@@ -1220,20 +1229,8 @@ await test('browser: paused requests map to the handler, redirects and errors in
   assert.equal(m, 'Fetch.fulfillRequest')
   assert.equal(p.responseCode, 201)
   assert.equal(Buffer.from(p.body, 'base64').toString(), '{}')
-  // A document's response is answered again with its body and the connect-src policy; the
-  // handler is not asked again. Encoding and length headers go, since the body is resent decoded.
-  let asked = 0
-  const R = { requestId: 'R7', resourceType: 'Document', responseStatusCode: 200, responseHeaders: [{ name: 'X', value: '1' }, { name: 'Content-Encoding', value: 'gzip' }, { name: 'content-length', value: '9' }], request: { url: 'http://127.0.0.1:5/', method: 'GET' } }
-  const [rm, rp] = await browserLib.handlePaused(R, () => { asked++ }, { connectSrc: "'self'", getBody: async id => ({ body: `page ${id}`, base64Encoded: false }) })
-  assert.equal(asked, 0)
-  assert.equal(rm, 'Fetch.fulfillRequest')
-  assert.equal(rp.responseCode, 200)
-  assert.equal(Buffer.from(rp.body, 'base64').toString(), 'page R7')
-  assert.deepEqual(rp.responseHeaders, [{ name: 'X', value: '1' }, { name: 'Content-Security-Policy', value: "connect-src 'self'" }])
-  // A body that cannot be read fails closed; a redirect or a failed response goes on as it is.
-  assert.deepEqual(await browserLib.handlePaused(R, () => {}, { connectSrc: "'self'", getBody: async () => { throw new Error('gone') } }), ['Fetch.failRequest', { requestId: 'R7', errorReason: 'BlockedByClient' }])
-  assert.deepEqual(await browserLib.handlePaused({ ...R, responseStatusCode: 302 }, () => {}, { connectSrc: "'self'", getBody: async () => { throw new Error('no body') } }), ['Fetch.continueResponse', { requestId: 'R7' }])
-  assert.deepEqual(await browserLib.handlePaused({ ...R, responseStatusCode: undefined, responseErrorReason: 'Failed' }, () => {}, { connectSrc: "'self'" }), ['Fetch.continueResponse', { requestId: 'R7' }])
+  // Only the request stage is paused: no response is held or rewritten.
+  assert.deepEqual(await browserLib.handlePaused({ ...P, responseStatusCode: 200, responseHeaders: [] }, () => ({ action: 'continue' })), ['Fetch.continueRequest', { requestId: 'R9' }])
 })
 
 // A fake browser: prints the DevTools line, then speaks just enough of the protocol over a
@@ -1287,7 +1284,6 @@ server.on('upgrade', (req, sock) => {
         'Target.createTarget': { targetId: 'T1' }, 'Target.attachToTarget': { sessionId: 'S1' },
         'Page.navigate': MODE.navigate || { frameId: 'T1', loaderId: 'L1' },
         'Runtime.evaluate': { result: { value: true } }, 'Page.getLayoutMetrics': { cssContentSize: { height: 10 } },
-        'Fetch.getResponseBody': { body: 'bWFkZS11cCBwYWdl', base64Encoded: true },
       }
       send({ id: msg.id, result: results[msg.method] || {} })
       if (msg.method === 'Page.navigate') for (const e of MODE.events || []) send({ sessionId: 'S1', ...e })
@@ -1303,10 +1299,10 @@ const fbLaunch = async (mode, opts = {}) => {
   const exe = fakeBrowser(mode)
   const n = fbCount
   const groups = []
-  const b = browserLib.launchBrowser({ executable: exe, profileDir: path.join(mk('fbprofiles'), `p${n}`), allowHosts: ['fonts.example-cdn.test'], path: process.env.PATH, onGroup: g => { groups.push(g); started.add(g) }, ...opts })
+  const b = browserLib.launchBrowser({ executable: exe, profileDir: path.join(mk('fbprofiles'), `p${n}`), allowHosts: ['fonts.example-cdn.test'], path: process.env.PATH, onGroup: g => { groups.push(g); started.add(g) }, termGraceMs: 300, ...opts })
   return { b, n, groups }
 }
-const SETUP = { width: 1280, height: 800, scale: 1, clock: Date.parse(BLOCK.web.clock), timezone: 'America/Chicago', reducedMotion: true, connectSrc: "'self'" }
+const SETUP = { width: 1280, height: 800, scale: 1, clock: Date.parse(BLOCK.web.clock), timezone: 'America/Chicago', reducedMotion: true }
 
 await test('browser: the real layer starts the browser with its arguments and only PATH and a scratch HOME', async () => {
   const { b, n } = await fbLaunch({ noise: 3000 })
@@ -1359,7 +1355,6 @@ await test('browser: every paused request, each redirect hop and each WebSocket 
     { method: 'Fetch.requestPaused', params: { requestId: 'R2', resourceType: 'Stylesheet', redirectedRequestId: 'R1', request: { url: 'https://elsewhere.example.org/b.css', method: 'GET', headers: {} } } },
     { method: 'Fetch.requestPaused', params: { requestId: 'R3', resourceType: 'Fetch', request: { url: 'http://127.0.0.1:9/throws', method: 'GET', headers: {} } } },
     { method: 'Network.webSocketCreated', params: { requestId: 'W1', url: 'ws://127.0.0.1:1/socket' } },
-    { method: 'Fetch.requestPaused', params: { requestId: 'R4', resourceType: 'Document', responseStatusCode: 200, responseHeaders: [], request: { url: 'http://127.0.0.1:9/', method: 'GET', headers: {} } } },
     { method: 'Network.responseReceived', params: { type: 'Document', loaderId: 'L1', response: { status: 200 } } },
   ]
   const { b, n } = await fbLaunch({ events }, { callTimeoutMs: 2000 })
@@ -1384,13 +1379,9 @@ await test('browser: every paused request, each redirect hop and each WebSocket 
   assert.equal(byId('R1').method, 'Fetch.continueRequest')
   assert.equal(byId('R2').method, 'Fetch.failRequest')
   assert.equal(byId('R3').method, 'Fetch.failRequest')
-  const r4 = cmds.filter(c => c.params?.requestId === 'R4').map(c => c.method)
-  assert.deepEqual(r4, ['Fetch.getResponseBody', 'Fetch.fulfillRequest'])
-  const fulfil = cmds.find(c => c.params?.requestId === 'R4' && c.method === 'Fetch.fulfillRequest')
-  assert.deepEqual(fulfil.params.responseHeaders, [{ name: 'Content-Security-Policy', value: "connect-src 'self'" }])
-  assert.equal(fulfil.params.body, 'bWFkZS11cCBwYWdl')
-  const enable = cmds.find(c => c.method === 'Fetch.enable')
-  assert.deepEqual(enable.params.patterns.filter(p => p.requestStage === 'Response').map(p => p.resourceType).sort(), ['Document', 'Other'])
+  // Requests are paused at the request stage only; no response is held, no policy is added.
+  for (const e of cmds.filter(c => c.method === 'Fetch.enable')) assert.deepEqual(e.params.patterns, [{ urlPattern: '*', requestStage: 'Request' }])
+  assert.ok(!cmds.some(c => ['Fetch.continueResponse', 'Fetch.getResponseBody'].includes(c.method)))
   for (const m of ['Target.setAutoAttach', 'Fetch.enable', 'Emulation.setTimezoneOverride', 'Page.addScriptToEvaluateOnNewDocument']) assert.ok(cmds.some(c => c.method === m), `${m} was sent`)
 })
 
@@ -1423,6 +1414,89 @@ await test('the tool with the real browser layer fails with capture_failed when 
   const r = await capture(basic, ['--config', cfg, '--no-before', '--after', A1, '--path', '/', '--out', freshOut()], { browser: null })
   failed(r, 'capture_failed', /ERR_CONNECTION_REFUSED/)
 })
+
+// ---------- the real browser, end to end (opt-in: PICTURES_REAL_BROWSER=1) ----------
+// CI has no browser. With PICTURES_REAL_BROWSER=1 and a headless browser found, these run the
+// tool with the real browser layer against made-up pages on 127.0.0.1 only. A request to an
+// outside host is refused at the pause, before any name is looked up.
+
+let REAL = null
+if (process.env.PICTURES_REAL_BROWSER === '1') {
+  try { REAL = browserLib.findBrowser({ home: REAL_HOME }) } catch {}
+}
+// A second loopback server the pages must not reach; it counts what reaches it.
+const other = { hits: [] }
+const otherServer = http.createServer((req, res) => { other.hits.push(`${req.method} ${req.url}`); res.end('other') })
+otherServer.on('upgrade', (req, sock) => { other.hits.push(`UPGRADE ${req.url}`); sock.destroy() })
+let OTHER_PORT = 0
+if (REAL) { await new Promise(r => otherServer.listen(0, '127.0.0.1', r)); OTHER_PORT = otherServer.address().port }
+
+const realCfg = (() => {
+  const file = path.join(mk('real-cfg'), 'pictures.json')
+  fs.writeFileSync(file, JSON.stringify({ pictures: withWeb({ browser: REAL ?? '/nonexistent' }) }))
+  return file
+})()
+// One page (and files) at the after commit; --no-before, so one browser run.
+async function realCapture(files, { urlPath = '/' } = {}) {
+  const repo = makeRepo({ commits: [files] })
+  other.hits = []
+  return capture(repo, ['--config', realCfg, '--no-before', '--after', repo.shas[1], '--path', urlPath, '--out', freshOut()], { browser: null })
+}
+const script = body => PAGE([]) + `<script>${body}</script>\n`
+const realTest = (name, fn) => test(`real browser: ${name}`, async () => (REAL ? fn() : SKIP))
+
+await realTest('a fetch to an off-list host gives refused_host', async () => {
+  failed(await realCapture({ 'index.html': script("fetch('https://tracker.example.net/p.json').catch(() => {})") }), 'refused_host', /tracker\.example\.net/)
+})
+
+await realTest("a fetch to another loopback port gives refused_host, and that port's server sees nothing", async () => {
+  const r = await realCapture({ 'index.html': script(`fetch('http://127.0.0.1:${OTHER_PORT}/x').catch(() => {})`) })
+  failed(r, 'refused_host', new RegExp(`127\\.0\\.0\\.1:${OTHER_PORT}`))
+  assert.deepEqual(other.hits, [])
+})
+
+await realTest('navigator.sendBeacon to an off-list host gives refused_host', async () => {
+  failed(await realCapture({ 'index.html': script("navigator.sendBeacon('https://tracker.example.net/beacon', 'made-up')") }), 'refused_host', /tracker\.example\.net/)
+})
+
+await realTest('a WebSocket to another loopback port gives refused_host', async () => {
+  failed(await realCapture({ 'index.html': script(`try { new WebSocket('ws://127.0.0.1:${OTHER_PORT}/socket') } catch {}`) }), 'refused_host', new RegExp(`127\\.0\\.0\\.1:${OTHER_PORT}`))
+})
+
+await realTest("a page whose worker fetches the tool's own API, and that fetches a data: and a blob: URL, finishes with a picture", async () => {
+  const r = await realCapture({
+    'w.js': "fetch('/api/notes').then(r => r.json()).then(j => postMessage('notes ' + j.notes.length), e => postMessage('failed ' + e))",
+    'index.html': script(`
+      const out = []
+      const show = t => { out.push(t); document.title = out.join(' | '); document.body.append(Object.assign(document.createElement('p'), { textContent: t })) }
+      new Worker('/w.js').onmessage = e => show('worker ' + e.data)
+      // Each one that works then asks the API, so the record shows it worked.
+      fetch('data:text/plain,made-up').then(r => r.text()).then(t => fetch('/api/notes?step=' + (t === 'made-up' ? 'data' : 'wrong')), e => show('data failed ' + e))
+      fetch(URL.createObjectURL(new Blob(['made-up blob']))).then(r => r.text()).then(t => fetch('/api/notes?step=' + (t === 'made-up blob' ? 'blob' : 'wrong')), e => show('blob failed ' + e))`),
+    'fixtures/notes.step.get.json': fixture('GET /api/notes?step=data', { step: true }),
+  })
+  const res = ok(r)
+  assert.equal(res.pictures.length, 1)
+  assert.ok(fs.statSync(res.pictures[0].path).size > 0)
+  // The worker's request was answered from the fixture, by the after commit.
+  const [pic] = readRun(res.dir).pictures
+  assert.equal(pic.details.routes['GET /api/notes'], pic.commit)
+  assert.equal(pic.details.routes['GET /api/notes?step=data'], pic.commit, 'the data: fetch worked')
+  assert.equal(pic.details.routes['GET /api/notes?step=blob'], pic.commit, 'the blob: fetch worked')
+})
+
+await realTest("a worker's fetch to an off-list host gives refused_host", async () => {
+  failed(await realCapture({
+    'w.js': "fetch('https://tracker.example.net/from-worker').catch(() => {})",
+    'index.html': script("new Worker('/w.js')"),
+  }), 'refused_host', /tracker\.example\.net/)
+})
+
+await realTest('a 404 path gives capture_failed', async () => {
+  failed(await realCapture({}, { urlPath: '/missing-page' }), 'capture_failed', /404/)
+})
+
+if (REAL) otherServer.close()
 
 console.log(`\n${passed} passed, ${skipped} skipped, ${failures} failed`)
 if (failures) process.exit(1)

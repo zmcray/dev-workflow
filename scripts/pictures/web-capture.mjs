@@ -35,9 +35,10 @@
 //   - The browser's rules govern the browser only. Every request the page makes is paused and
 //     answered from fixtures (under api_prefix), let through to the tool's own origin, let
 //     through to an allow_hosts host over https as a GET with any Cookie header it shows
-//     dropped, or refused, stopping the capture. A WebSocket cannot be paused: one to another
-//     origin or loopback port is held off by a connect-src policy the browser layer puts on
-//     each document and worker script, and stops the capture.
+//     dropped, or refused, stopping the capture. Host names resolve to nothing but the allowed
+//     ones; an address written as a number, loopback included, can be reached.
+//   - A WebSocket cannot be paused: one to another origin or loopback port stops the capture
+//     with refused_host, but its opening handshake may reach that address first.
 //     The profile starts empty; a cookie an allowed host sets during the capture can be sent
 //     back to it.
 //
@@ -76,7 +77,9 @@ const VIEWPORT = { 1280: { height: 800, scale: 1 }, 390: { height: 844, scale: 2
 const INSTALL_FLAGS = ['--ignore-scripts', '--prefer-offline']
 // lib/manifest.mjs refuses details longer than this as JSON (its MAX_DETAILS).
 const MAX_DETAILS = 4096
-const DEFAULT_LIMITS = { installMs: 10 * 60_000, serveMs: 60_000, settleMs: 30_000, captureMs: 3 * 60_000 }
+// termGraceMs: how long a process group gets after TERM before KILL.
+const DEFAULT_LIMITS = { installMs: 10 * 60_000, serveMs: 60_000, settleMs: 30_000, captureMs: 3 * 60_000, termGraceMs: 3000 }
+let termGraceMs = DEFAULT_LIMITS.termGraceMs
 const WORK_DIR = /^web-capture-[A-Za-z0-9]{6}$/
 const OWNER = 'owner.json'
 const STALE_UNOWNED_MS = 24 * 60 * 60 * 1000
@@ -177,12 +180,13 @@ function killGroup(pgid, signal) {
   } catch {}
 }
 
-// TERM to the whole group, then KILL once 3 s pass, whatever its first process did.
+// TERM to the whole group, then KILL once the grace period (3 s) passes, whatever its first
+// process did.
 async function endGroup(pgid) {
   if (!pgid) return
   if (groupAlive(pgid)) {
     killGroup(pgid, 'SIGTERM')
-    for (let i = 0; i < 30 && groupAlive(pgid); i++) await sleep(100)
+    for (const end = Date.now() + termGraceMs; Date.now() < end && groupAlive(pgid);) await sleep(50)
     if (groupAlive(pgid)) killGroup(pgid, 'SIGKILL')
     for (let i = 0; i < 20 && groupAlive(pgid); i++) await sleep(50)
   }
@@ -451,7 +455,6 @@ async function shoot({ browser, executable, work, n, port, web, width, urlPath, 
   let page = null
   const check = () => { if (fatal) throw fatal }
   const answer = makeAnswerer({ sides, ignoreQuery: web.ignore_query })
-  const connectSrc = [`'self'`, `ws://${HOST}:${port}`, ...web.allow_hosts.map(h => `https://${h}`)].join(' ')
   const run = (async () => {
     b = await browser.launchBrowser({
       executable,
@@ -459,10 +462,11 @@ async function shoot({ browser, executable, work, n, port, web, width, urlPath, 
       allowHosts: web.allow_hosts,
       path: pathVar,
       onGroup: pgid => live.groups.add(pgid),
+      termGraceMs: limits.termGraceMs,
     })
     if (b.pgid) live.groups.add(b.pgid)
     if (timedOut) return null
-    page = await b.newPage({ width, height, scale, clock: web.clock_ms, timezone: web.timezone, reducedMotion: true, connectSrc })
+    page = await b.newPage({ width, height, scale, clock: web.clock_ms, timezone: web.timezone, reducedMotion: true })
     page.onRequest(requestRules({
       port,
       apiPrefix: web.api_prefix,
@@ -553,6 +557,7 @@ export async function run(argv, { cwd = process.cwd(), env = process.env, browse
 }
 
 async function capture(argv, { cwd, env, browser, stderr, limits }) {
+  termGraceMs = limits.termGraceMs
   const o = parseArgs(argv)
   checkOutputDir(o.out)
   const repoDir = requireRepoRoot(cwd, { env })
