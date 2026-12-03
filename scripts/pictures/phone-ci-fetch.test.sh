@@ -527,6 +527,25 @@ await test('a merge commit that is not on the default branch is refused', async 
   failed(await fetchWith(usual().world, ['--commit', 'no-such-ref', '--shot', 'Home-Screen', '--out', freshOut()]), 'bad_commit')
 })
 
+await test('the default branch is checked by its full ref: a tag or local branch named like origin/main does not decide it', async () => {
+  let r = await fetchWith(usual().world, ['--commit', repo.s1, '--shot', 'Home-Screen', '--out', freshOut()])
+  failed(r, 'not_on_default_branch', /is not on refs\/remotes\/origin\/main /)
+  assert.deepEqual(r.calls, [])
+  // git resolves a tag, then a local branch, before the remote branch of the same short name.
+  for (const [make, drop] of [[['tag', 'origin/main', repo.s1], ['tag', '-d', 'origin/main']], [['branch', 'origin/main', repo.s1], ['branch', '-D', 'origin/main']]]) {
+    git(repo.dir, make)
+    try {
+      r = await fetchWith(usual().world, ['--commit', repo.s1, '--shot', 'Home-Screen', '--out', freshOut()])
+      failed(r, 'not_on_default_branch', /is not on refs\/remotes\/origin\/main /)
+      assert.deepEqual(r.calls, [], `${make[0]} origin/main: no gh call`)
+      // A commit on the default branch still passes while the name is shadowed.
+      ok(await fetchWith(usual().world, home()))
+    } finally {
+      git(repo.dir, drop)
+    }
+  }
+})
+
 // ---------- names in the two sets (AC2) ----------
 
 await test('the before decision, as a table (resolveShot)', async () => {

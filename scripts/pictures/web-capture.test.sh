@@ -1141,10 +1141,24 @@ await test('config: read from origin/<default branch>, or from --config', () => 
   assert.equal(read.pictures.web.route, 'fixtures')
   assert.equal(read.pictures.iphone.scheme, 'Demo')
   assert.equal(config.defaultBranch(repo.dir).ref, 'origin/main')
+  assert.deepEqual(config.defaultBranch(repo.dir), { name: 'main', ref: 'origin/main', fullRef: 'refs/remotes/origin/main' })
   git(repo.dir, 'update-ref', 'refs/remotes/origin/trunk', repo.shas[0])
   git(repo.dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
   git(repo.dir, 'update-ref', '-d', 'refs/remotes/origin/main')
   assert.equal(config.readPicturesConfig({ repoDir: repo.dir }).source.ref, 'origin/trunk')
+  assert.equal(config.defaultBranch(repo.dir).fullRef, 'refs/remotes/origin/trunk')
+  // Only the exact remote ref counts. With no origin/HEAD and no real origin/main, git's own
+  // lookup of refs/remotes/origin/main would fall back to a tag or local branch of that name.
+  git(repo.dir, 'symbolic-ref', '-d', 'refs/remotes/origin/HEAD')
+  for (const [make, drop] of [[['tag', 'refs/remotes/origin/main', repo.shas[0]], ['tag', '-d', 'refs/remotes/origin/main']], [['branch', 'refs/remotes/origin/main', repo.shas[0]], ['branch', '-D', 'refs/remotes/origin/main']]]) {
+    git(repo.dir, ...make)
+    try {
+      throwsCode(() => config.defaultBranch(repo.dir), 'no_default_branch')
+    } finally {
+      git(repo.dir, ...drop)
+    }
+  }
+  git(repo.dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
   const file = path.join(mk('cfg2'), 'p.json')
   fs.writeFileSync(file, JSON.stringify({ name: 'x', pictures: { iphone: IPHONE } }))
   const fromFile = config.readPicturesConfig({ repoDir: repo.dir, configFile: file })

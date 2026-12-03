@@ -891,7 +891,7 @@ async function take(argv, { cwd, rawEnv, env, sim, github, stderr, limits, start
   const ip = iphoneSettings(config)
   checkBlockNames(ip)
   const commit = resolveCommit(repoDir, o.commit, { env })
-  const branchRef = `refs/remotes/${defaultBranch(repoDir).ref}`
+  const branchRef = defaultBranch(repoDir).fullRef
   if (!isAncestor(repoDir, commit, branchRef, env))
     throw refuse('not_on_default_branch', `not_on_default_branch: ${commit.slice(0, 12)} is not on ${branchRef} as this repo knows it; the tool builds only commits on the default branch (fetch origin first)`)
   checkOutput(o, commit, repoDir, env)
