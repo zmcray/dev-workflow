@@ -3,6 +3,8 @@
 # Doc guards for the apply batch (D-047): /factory Step 6 lands its whole line of migration PRs in
 # one merge, after every apply, and never pushes after an apply. Merging chunk by chunk stops after
 # the first PR where the default branch must be up to date before a merge.
+# D-050 adds the one exception: when the default branch moves after an apply, the batch stops
+# applying and may catch up the PR it is merging.
 # Also who may run it by day (D-049): a day session, for class-approved migrations only.
 # Runs on macOS /bin/bash 3.2 and on CI's bash: no associative arrays, no mapfile.
 set -uo pipefail
@@ -49,7 +51,12 @@ has "the top PR is green and up to date before the first apply" "$step6" 'mergeS
 has "an unknown merge state is read again, never guessed" "$step6" 'on `UNKNOWN`, read again after a few seconds'
 has "a blocked state with no failed check is waited on" "$step6" '`BLOCKED` with no failed check means the required check has not reported yet, so wait and read again'
 has "the required check is read by its own conclusion" "$step6" 'read the required check.s own conclusion on each head commit'
-has "a moved default branch after an apply ends the batch" "$step6" 'Apply nothing more and end the batch here, without trying item 5'
+has "after an apply, a PR that is no longer ready stops the applies" "$step6" 'Apply nothing more, never restack, and go to item 5 with the part that is proven'
+has "a state that is only late is read again before the applies stop" "$step6" 'Not ready after one this batch made \(`UNKNOWN`, and `BLOCKED` with no failed check, are read again first; `BEHIND` means the default branch has moved, `DIRTY` that what arrived there conflicts\)'
+has "a line already applied still lands when the default branch keeps moving" "$step6" 'One case still lands: when only the third cannot hold, because the default branch keeps moving, the part of the line whose migrations are already in'
+has "after a step-down the merged PRs are the ones at or below the merge" "$step6" 'confirm each PR at or below the one that merged reads `MERGED`'
+has "only a landed chunk.s issue hears PR merged" "$step6" 'comment "PR merged" on each landed chunk.s issue'
+lacks "the old stop on a moved default branch is gone" "$step6" 'end the batch here, without trying item 5'
 has "proof comments wait for the merge so applies run back to back" "$step6" 'post them as a comment on that chunk.s own PR after the merge \(item 5\), or when the batch ends without one'
 has "a day session only merges a line that is already applied" "$step6" 'A day session may land sooner a line whose migrations are all already in: it restacks, waits for green and merges, with no apply\.'
 has "a day session may run the whole batch for class-approved migrations" "$step6" 'A day session may also run the whole batch, applies included, on a line whose every unapplied migration is class-approved \(D-049;'
@@ -74,7 +81,27 @@ has "a failed check still lets the proven part merge" "$step6" 'A failed check o
 has "what a batch leaves, and is not at fault, is picked up without a person" "$step6" 'What is left open and not at fault needs no person\.'
 lacks "the chunk-by-chunk squash merge is gone" "$step6" '\(squash\), then the next chunk'
 lacks "Step 6 no longer claims a stacked squash is always clean" "$factory" 'squash-merges cleanly'
-has "a rejected merge is never fixed with a branch update" "$step6" 'no `gh pr update-branch`, no push, no second try'
+has "the PR to merge is read before the merge" "$step6" 'Read its `mergeStateStatus` first; when it is ready \(item 3.s meaning\): `gh pr merge <n> --merge`'
+has "a merge behind the default branch goes to the catch-up" "$step6" '\(it reads `BEHIND` or `DIRTY`, or GitHub rejects the merge for that reason\), the catch-up below decides what merges'
+has "any other rejected merge is still a refusal" "$step6" 'A merge rejected for any other reason is a refusal like any other: no push, no second try\.'
+lacks "the old ban on a branch update is gone" "$step6" 'no `gh pr update-branch`'
+has "the catch-up is its own rule" "$step6" '^\*\*Catch-up \(D-050\)\.\*\*'
+has "a catch-up is only for the PR being merged" "$step6" 'the batch may bring the PR item 5 is merging up to date, that PR only and one at a time: `gh pr update-branch <n>`'
+has "a catch-up never rewrites, never pushes, never serves an apply" "$step6" 'Never with `--rebase`, which rewrites those commits, never a push from the shift.s own checkout, and never to apply more'
+has "the bytes are checked again after a catch-up" "$step6" 'compare each migration file that PR holds with its md5 from item 1 once more \(bytes that differ end the batch\), then merge'
+has "behind again is another catch-up, never a restack" "$step6" '`BEHIND` again: another catch-up, never item 3.s restack'
+has "a PR that conflicts or goes red gives way to the one below" "$step6" 'does not land tonight: take the next PR down the line, which holds fewer chunks'
+has "a failed catch-up drafts nothing" "$step6" 'Draft nothing on the way, because the fault may lie in what the default branch brought'
+has "a refused catch-up is a refusal" "$step6" 'A catch-up the harness refuses is a refusal like any other\.'
+has "catch-ups are bounded, and a conflict counts" "$step6" 'A batch runs `gh pr update-branch` at most three times in all, and a run that reports a conflict counts; with none left, or no PR left to try, the batch ends\.'
+has "a catch-up is never the way a line lands" "$step6" 'It is the exception for a default branch that moved, never the way a line lands'
+has "the restack finds merges of the default branch" "$step6" '`git rev-list --merges <the tip it sat on before>\.\.<branch>` prints them'
+has "the restack carries only the chunk.s own commits, oldest first" "$step6" '`git rev-list --reverse --first-parent --no-merges <the tip it sat on before>\.\.<branch>`, oldest first; list them before moving the branch'
+has "an own commit the default branch already has is skipped" "$step6" 'Skip a pick that comes out empty \(`git cherry-pick --skip`: the default branch already has it\)'
+has "a catch-up changes one branch at a time" "$step6" 'it changes one PR.s branch at a time, on GitHub.s side, and deploys nothing'
+has "a restack conflict is said on the PR and the issue" "$step6" '`git rebase --abort`, comment the conflict on its PR and its issue unless the last comment there already says so'
+has "the catch-up is the one exception to no push" "$step6" '^Never push to a branch after an apply\. The catch-up above is the one exception'
+has "a line no catch-up could land waits like a refused merge" "$step6" 'A line whose merge was refused, or that no catch-up could land, has its migrations applied and its PRs open\.'
 has "only tonight.s line gets a fresh follow-up" "$factory" 'files one `apply-migration` follow-up per migration chunk in that line'
 has "a chunk a failed apply marked keeps its warning" "$factory" 'it keeps the follow-up it has, so a chunk a failed apply marked \(Step 6 item 4\) keeps its warning'
 has "close-out deletes the branches the merge left" "$factory" 'Step 6 leaves its line.s branches in place, because a branch delete is a push\.'
@@ -82,6 +109,8 @@ has "close-out never applies a migration for merged code" "$factory" 'is code wi
 has "the follow-up runbook never merges past a missing migration" "$factory" 'never merge a PR whose own migration, or one below it, is missing'
 has "one chunk of a landed line is undone by its own commit" "$factory" 'revert that chunk.s one commit, because `gh pr revert` on the line.s merge would undo every chunk in it'
 has "the unattended setup still names the merge allow rule" "$factory" '"Bash\(gh pr merge:\*\)"'
+has "the unattended setup names the catch-up allow rule" "$factory" '"Bash\(gh pr update-branch:\*\)"'
+has "an agent never adds its own allow rule" "$factory" 'Zack adds these lines himself: an agent never edits its own permission settings'
 has "build.md names the apply line's merge" "$build" 'one merge commit for a `/factory` apply line'
 has "a class-approved migration keeps its own PR" "$build" 'A class-approved migration still gets its own PR, and Step 6 re-runs the classifier on the PR.s bytes right before the apply\.'
 has "a night run still never applies mid-shift" "$build" 'In a `/factory` run it applies only in the end-of-night batch, never mid-shift\.'
@@ -91,6 +120,8 @@ has "the day allowance covers a class approval only" "$build" 'This covers a cla
 lacks "build.md no longer limits a class approval to the night" "$build" 'still applies only in the end-of-night batch'
 has "chunks.md names the one exception to squash and rebase" "$chunks" 'the `/factory` apply batch lands a line of stacked PRs with one merge commit, after every apply'
 has "the decision log records D-047" "$decisions" '^## D-047: The apply batch lands its whole line in one merge$'
+has "the decision log records D-050" "$decisions" '^## D-050: After an apply, the batch may catch up the PR it is merging$'
+has "chunks.md names the catch-up" "$chunks" 'After an apply the only change to a branch is a catch-up of the PR being merged'
 has "the decision log records D-049" "$decisions" '^## D-049: A day session may apply a class-approved migration$'
 has "D-047 points at D-049 for who may apply by day" "$decisions" 'replaced by D-049: a day session may apply a class-approved migration'
 
