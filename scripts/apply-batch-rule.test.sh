@@ -3,6 +3,7 @@
 # Doc guards for the apply batch (D-047): /factory Step 6 lands its whole line of migration PRs in
 # one merge, after every apply, and never pushes after an apply. Merging chunk by chunk stops after
 # the first PR where the default branch must be up to date before a merge.
+# Also who may run it by day (D-049): a day session, for class-approved migrations only.
 # Runs on macOS /bin/bash 3.2 and on CI's bash: no associative arrays, no mapfile.
 set -uo pipefail
 
@@ -51,7 +52,11 @@ has "the required check is read by its own conclusion" "$step6" 'read the requir
 has "a moved default branch after an apply ends the batch" "$step6" 'Apply nothing more and end the batch here, without trying item 5'
 has "proof comments wait for the merge so applies run back to back" "$step6" 'post them as a comment on that chunk.s own PR after the merge \(item 5\), or when the batch ends without one'
 has "a day session only merges a line that is already applied" "$step6" 'A day session may land sooner a line whose migrations are all already in: it restacks, waits for green and merges, with no apply\.'
-has "Step 6 does not widen who may apply by day" "$step6" 'a class approval covers only this end-of-night batch, so by day an apply under it needs Zack.s yes in the session'
+has "a day session may run the whole batch for class-approved migrations" "$step6" 'A day session may also run the whole batch, applies included, on a line whose every unapplied migration is class-approved \(D-049;'
+has "a day session runs every item as written" "$step6" 'Standing approval decides who may apply by day\): items 1 to 5 as written\.'
+has "a day line is the night.s rows or the session.s own PR" "$step6" 'Its line is the rows the nights left, or its own green migration PR and what is stacked on it, which has no ledger row\.'
+has "by day anything not class-approved waits" "$step6" 'A chunk whose migration is not class-approved leaves a day line with every chunk stacked on it, and waits for the night or for Zack.s yes in the session\.'
+lacks "the night-only sentence is gone from Step 6" "$step6" 'a class approval covers only this end-of-night batch'
 lacks "the old day-session sentence is gone" "$step6" 'A day session that has made no apply may land them sooner'
 has "the top PR adds no migration from outside the line" "$step6" 'with none from a chunk outside it'
 has "nothing is applied until all three checks hold" "$step6" 'Do not apply until all three hold; when they cannot, stop before any apply\.'
@@ -78,9 +83,16 @@ has "the follow-up runbook never merges past a missing migration" "$factory" 'ne
 has "one chunk of a landed line is undone by its own commit" "$factory" 'revert that chunk.s one commit, because `gh pr revert` on the line.s merge would undo every chunk in it'
 has "the unattended setup still names the merge allow rule" "$factory" '"Bash\(gh pr merge:\*\)"'
 has "build.md names the apply line's merge" "$build" 'one merge commit for a `/factory` apply line'
-has "a class-approved migration keeps its own PR" "$build" 'A class-approved migration still gets its own PR and still applies only in the end-of-night batch'
+has "a class-approved migration keeps its own PR" "$build" 'A class-approved migration still gets its own PR, and Step 6 re-runs the classifier on the PR.s bytes right before the apply\.'
+has "a night run still never applies mid-shift" "$build" 'In a `/factory` run it applies only in the end-of-night batch, never mid-shift\.'
+has "a day session may apply a class-approved migration" "$build" '\*\*By day too \(Zack, 2026-12-03, D-049\)\.\*\* A day session may apply a class-approved migration without asking\.'
+has "by day the proof is the night.s" "$build" 'It runs `/factory` > Step 6 on the line, every item as written, with its other pushes done first'
+has "the day allowance covers a class approval only" "$build" 'This covers a class approval only\. A plan approval keeps its own terms, and a migration with no standing approval still needs his yes in the session\.'
+lacks "build.md no longer limits a class approval to the night" "$build" 'still applies only in the end-of-night batch'
 has "chunks.md names the one exception to squash and rebase" "$chunks" 'the `/factory` apply batch lands a line of stacked PRs with one merge commit, after every apply'
 has "the decision log records D-047" "$decisions" '^## D-047: The apply batch lands its whole line in one merge$'
+has "the decision log records D-049" "$decisions" '^## D-049: A day session may apply a class-approved migration$'
+has "D-047 points at D-049 for who may apply by day" "$decisions" 'replaced by D-049: a day session may apply a class-approved migration'
 
 if [[ "$FAILS" -gt 0 ]]; then
   printf '\n%s failed\n' "$FAILS"
