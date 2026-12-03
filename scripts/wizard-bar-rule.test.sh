@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Doc guards for the wizard bar (D-045): a step that needs the person's hands gets a wizard script
+# Doc guards for the wizard bar (D-045) and the wizard hand-off (D-046): a step that needs the person's hands gets a wizard script
 # only when it is long or unfamiliar. A short procedure is a chat message or the steps of a Pulse
 # ask, the agent runs every check itself, and a wizard trimmed below the bar is deleted.
 # Runs on macOS /bin/bash 3.2 and on CI's bash: no associative arrays, no mapfile.
@@ -56,6 +56,18 @@ has "packets no longer promises every procedure a wizard" "$packets" '`/factory`
 has "the packet template no longer promises every procedure a wizard" "$packet" 'it gets a wizard script only when it is long or unfamiliar enough to need one'
 has "the manual says a short procedure gets no script" "$manual" 'A short procedure you already know'
 has "the decision log records D-045" "$decisions" '^## D-045: A procedure gets a wizard only when it needs a script$'
+
+# D-046: a wizard is handed over only once it is on the person's machine
+has "the skill has the hand-off section" "$skill" '^## Hand over only what is on their machine$'
+has "the skill merges before the hand-off" "$skill" 'Never hand over a wizard that lives only on a branch or in a worktree'
+has "the skill checks the file in the main checkout" "$skill" 'test -f <main checkout>/scripts/wizards/<file>.sh'
+has "the skill hands over the full command" "$skill" 'cd ~/Developer/<repo> && bash scripts/wizards/<file>.sh'
+has "the skill runs from the default branch when the folder cannot move" "$skill" 'bash <\(git show origin/<default>:scripts/wizards/<file>.sh\)'
+has "chunks.md hands over only a wizard on the machine" "$chunks" 'hands a wizard over only once it is on the person.s machine'
+has "the night checks the main checkout before the Wizard: line" "$factory" 'Only then comment the PR URL and `Wizard: bash scripts/wizards/<file>.sh`'
+has "the night prompt gives the full command" "$factory" 'Run `cd ~/Developer/<repo> && bash scripts/wizards/<file>.sh`'
+lacks "the night prompt no longer says only 'from the repo root'" "$factory" 'scripts/wizards/<file>.sh` from the repo root'
+has "the decision log records D-046" "$decisions" '^## D-046: A wizard is handed over only once it is on Zack.s machine$'
 
 if [[ "$FAILS" -gt 0 ]]; then
   printf '\n%s failed\n' "$FAILS"
