@@ -9,42 +9,48 @@
 //   "pictures": {
 //     "web": {
 //       "route": "fixtures" | "check_app",
-//       "fixtures_dir": "api/__fixtures__/contracts",       relative, no ..
-//       "install": ["npm", "ci"],                            argv, no shell
+//       "fixtures_dir": "test/fixtures/api",                relative, no ..
+//       "install": ["npm", "ci"],                            argv, no shell; the tool appends
+//                                                            --ignore-scripts --prefer-offline
 //       "serve": ["node_modules/.bin/vite", "--host", "{host}", "--port", "{port}"],
 //       "api_prefix": "/api",
-//       "clock": "2026-07-22T10:18:00-04:00",                ISO 8601 with its offset
-//       "timezone": "America/New_York",
-//       "allow_hosts": ["fonts.googleapis.com"],             plain host names, https only
-//       "ignore_query": ["fresh"],
+//       "clock": "2030-01-15T09:00:00-05:00",                ISO 8601 with its offset
+//       "timezone": "America/Chicago",
+//       "allow_hosts": ["fonts.example-cdn.test"],           plain host names, https only
+//       "ignore_query": ["nocache"],
 //       "width": 1280,                                       1280 or 390; 1280 when left out
 //       "browser": "/absolute/path/to/chrome"                optional
 //     },
 //     "iphone": {
 //       "workflow": ".github/workflows/ios.yml",
-//       "artifact_pattern": "app-ui-screenshots-*",
-//       "job": "ios",                                        optional: the CI job's name
+//       "artifact_pattern": "app-screens-*",
+//       "job": "Build / phone tests",                        the CI job's name, as CI shows it
 //       "scheme": "App", "project": "ios/App.xcodeproj",
 //       "device_type": "iPhone 17 Pro", "runtime": "iOS 26.5",
-//       "fixtures_dir": "api/__fixtures__/contracts",        needed when a setting is a fixture body
+//       "fixtures_dir": "test/fixtures/api",                 needed when a setting is a fixture body
 //       "launch": {
-//         "arguments": ["--day-fixture", "-app.requiresUnlock", "NO"],
+//         "arguments": ["--use-stub-data", "-app.skipWelcome", "YES"],
 //         "environment": {
-//           "APP_UI_NOW": "1784729880",                      a literal
-//           "APP_UI_DAY": { "fixture_body": "day.get.json", "encoding": "base64" | "json" }
+//           "APP_STUB_CLOCK": "1900000000",                  a literal
+//           "APP_STUB_AGENDA": { "fixture_body": "agenda.get.json", "encoding": "base64" | "json" }
 //         }
 //       }
 //     }
 //   }
 //
-// A setting whose name ends in _SCRIPT must be a fixture body: the tool builds it from the
-// exported commit's fixtures, never from a value passed in.
+// A setting whose name ends in _SCRIPT may only come from a fixture file: the block cannot
+// give it as a literal value.
 //
-// Error codes: bad_config, cannot_open, no_default_branch.
+// Under the check_app route only route, width and browser are kept: that route is not built.
+//
+// --config refuses a file inside any git work tree, so a change cannot widen its own rules
+// through a file it carries; a scratch file under $TMPDIR is the way.
+//
+// Error codes: bad_config, cannot_open, no_default_branch, config_in_repo.
 
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { git as gitRun, inWorkTree } from './export.mjs'
 
 export const WEB_WIDTHS = Object.freeze([1280, 390])
 export const WEB_ROUTES = Object.freeze(['fixtures', 'check_app'])
@@ -69,6 +75,7 @@ const ARG = /^[^\0\n\r]{1,300}$/
 const WORKFLOW = /^\.github\/workflows\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.ya?ml$/
 const ARTIFACT = /^[A-Za-z0-9._*-]{1,200}$/
 const PLAIN = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$/
+const JOB = /^[A-Za-z0-9][A-Za-z0-9 ._()\/-]{0,199}$/
 const RUNTIME = /^(?:[A-Za-z]+OS \d+(?:\.\d+){0,2}|com\.apple\.CoreSimulator\.SimRuntime\.[A-Za-z]+OS-\d+(?:-\d+){0,2})$/
 const LAUNCH_ARG = /^[A-Za-z0-9._:=+-]{1,200}$/
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,99}$/
@@ -89,10 +96,12 @@ function relativePath(value, where) {
   return value
 }
 
-function command(value, where, { serve = false } = {}) {
+function command(value, where, { serve = false, install = false } = {}) {
   if (!Array.isArray(value) || !value.length || value.length > 40) throw bad(where, 'must be a list of arguments, the command first (no shell string)')
   for (const a of value) if (typeof a !== 'string' || !ARG.test(a)) throw bad(where, 'holds an argument that is not a plain one-line string')
   if (value[0].startsWith('-')) throw bad(where, 'must start with the command, not a flag')
+  if (install && value.some(a => /ignore.?scripts/i.test(a)))
+    throw bad(where, 'may not mention ignore-scripts in any form: the tool always appends --ignore-scripts')
   if (serve) {
     if (!value.some(a => a.includes('{host}'))) throw bad(where, 'must place the host with {host}: the tool sets it to 127.0.0.1')
     if (!value.some(a => a.includes('{port}'))) throw bad(where, 'must place the port with {port}: the tool picks a free one')
@@ -111,22 +120,19 @@ function checkWeb(web) {
     if (typeof web.browser !== 'string' || !path.isAbsolute(web.browser) || /[\0\n\r]/.test(web.browser)) throw bad('web.browser', 'must be an absolute path')
     out.browser = web.browser
   } else out.browser = null
-  if (web.route === 'check_app') {
-    // The check app route is allowed in the block but not built: nothing else is needed yet.
-    for (const k of ['fixtures_dir', 'install', 'serve', 'api_prefix', 'clock', 'timezone', 'allow_hosts', 'ignore_query'])
-      if (web[k] !== undefined) out[k] = web[k]
-    return out
-  }
+  // The check app route is allowed in the block but not built: its other keys are left out,
+  // unchecked, so nothing can use them.
+  if (web.route === 'check_app') return out
   for (const k of ['fixtures_dir', 'install', 'serve', 'api_prefix', 'clock', 'timezone'])
     if (web[k] === undefined) throw bad(`web.${k}`, 'is required for the fixtures route')
   out.fixtures_dir = relativePath(web.fixtures_dir, 'web.fixtures_dir')
-  out.install = command(web.install, 'web.install')
+  out.install = command(web.install, 'web.install', { install: true })
   out.serve = command(web.serve, 'web.serve', { serve: true })
   if (typeof web.api_prefix !== 'string' || !API_PREFIX.test(web.api_prefix) || web.api_prefix.split('/').some(p => p === '..' || p === '.'))
     throw bad('web.api_prefix', 'must be a plain path such as /api (a leading slash, no trailing one)')
   out.api_prefix = web.api_prefix
   if (typeof web.clock !== 'string' || !CLOCK.test(web.clock) || Number.isNaN(Date.parse(web.clock)))
-    throw bad('web.clock', 'must be ISO 8601 with its offset, e.g. 2026-07-22T10:18:00-04:00')
+    throw bad('web.clock', 'must be ISO 8601 with its offset, e.g. 2030-01-15T09:00:00-05:00')
   out.clock = web.clock
   out.clock_ms = Date.parse(web.clock)
   try {
@@ -161,7 +167,7 @@ function checkLaunch(launch, where) {
     const at = `${where}.environment.${name}`
     if (!ENV_NAME.test(name)) throw bad(at, 'is not an upper-case setting name')
     if (typeof value === 'string') {
-      if (name.endsWith('_SCRIPT')) throw bad(at, 'is a _SCRIPT setting: it must be a fixture body the tool builds, not a value')
+      if (name.endsWith('_SCRIPT')) throw bad(at, 'is a _SCRIPT setting: it may only come from a fixture file, not a value')
       if (!ENV_VALUE.test(value)) throw bad(at, 'holds characters a plain value may not')
       environment[name] = value
     } else if (isObject(value)) {
@@ -178,12 +184,12 @@ function checkLaunch(launch, where) {
 function checkIphone(ip) {
   const where = 'iphone'
   keysOnly(ip, ['workflow', 'artifact_pattern', 'job', 'scheme', 'project', 'device_type', 'runtime', 'fixtures_dir', 'launch'], where)
-  for (const k of ['workflow', 'artifact_pattern', 'scheme', 'project', 'device_type', 'runtime', 'launch'])
+  for (const k of ['workflow', 'artifact_pattern', 'job', 'scheme', 'project', 'device_type', 'runtime', 'launch'])
     if (ip[k] === undefined) throw bad(`iphone.${k}`, 'is required')
   if (typeof ip.workflow !== 'string' || !WORKFLOW.test(ip.workflow) || ip.workflow.includes('..'))
     throw bad('iphone.workflow', 'must be a workflow file such as .github/workflows/ios.yml')
   if (typeof ip.artifact_pattern !== 'string' || !ARTIFACT.test(ip.artifact_pattern)) throw bad('iphone.artifact_pattern', 'must be a plain name pattern (letters, digits, . _ - *)')
-  if (ip.job !== undefined && (typeof ip.job !== 'string' || !PLAIN.test(ip.job))) throw bad('iphone.job', 'must be a plain name')
+  if (typeof ip.job !== 'string' || !JOB.test(ip.job)) throw bad('iphone.job', 'must be the CI job\'s name (letters, digits, spaces, . _ ( ) / -)')
   if (typeof ip.scheme !== 'string' || !PLAIN.test(ip.scheme)) throw bad('iphone.scheme', 'must be a plain name')
   relativePath(ip.project, 'iphone.project')
   if (!/\.(?:xcodeproj|xcworkspace)$/.test(ip.project)) throw bad('iphone.project', 'must name an .xcodeproj or .xcworkspace')
@@ -192,7 +198,7 @@ function checkIphone(ip) {
   const out = {
     workflow: ip.workflow,
     artifact_pattern: ip.artifact_pattern,
-    job: ip.job ?? null,
+    job: ip.job,
     scheme: ip.scheme,
     project: ip.project,
     device_type: ip.device_type,
@@ -218,9 +224,7 @@ export function fixtureBodySettings(iphone) {
   return Object.entries(iphone?.launch?.environment ?? {}).filter(([, v]) => isObject(v)).map(([k]) => k).sort()
 }
 
-function git(repoDir, args) {
-  return spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
-}
+const git = (repoDir, args) => gitRun(repoDir, args)
 
 // The default branch as origin knows it locally: origin/HEAD, else origin/main, else
 // origin/master. Nothing is fetched. Returns { name, ref }.
@@ -251,6 +255,9 @@ function parseJson(text, where) {
 export function readPicturesConfig({ repoDir, configFile } = {}) {
   if (configFile) {
     const file = path.resolve(repoDir ?? process.cwd(), configFile)
+    const tree = inWorkTree(file)
+    if (tree)
+      throw refuse('config_in_repo', `--config ${file} is inside the git work tree ${tree}; a change may not widen its own rules: write the block to a scratch file under $TMPDIR`)
     let text
     try {
       text = fs.readFileSync(file, 'utf8')
