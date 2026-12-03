@@ -5,12 +5,12 @@
 # Hermetic: no Xcode, no simulator, no gh, no network. Each case uses a throwaway git repo of
 # a made-up product whose origin points at a made-up github.com repo, and a made-up HOME with
 # its own ~/Library/Caches. Most cases replace lib/simulator.mjs's client with a stub that
-# keeps made-up devices, builds a made-up app and serves made-up screenshots, and replace the
-# GitHub check with a stub. Others run the real lib/simulator.mjs against fake `xcrun`,
-# `xcodebuild`, `plutil`, `ps`, `sysctl` and `gh` executables (small Node scripts, first on
-# PATH, as strict as the real tools: an unknown subcommand or argument fails) to check
-# argument lists, the environment each child gets, the device guard, timeouts, group kills
-# and signals. This repo is public: every name, id and value here is made up.
+# keeps made-up devices, builds a made-up app and serves made-up captures, and replace the
+# GitHub calls with a stub. Others run the real lib/simulator.mjs against fake `xcrun`,
+# `xcodebuild`, `plutil`, `ps`, `sysctl` and `gh` executables (first on PATH, as strict as the
+# real tools: an unknown subcommand or argument fails) to check argument lists, the
+# environment each child gets, the device guard, timeouts, group kills and signals. This repo
+# is public: every name, id and value here is made up.
 set -euo pipefail
 export HERE="$(cd "$(dirname "$0")" && pwd)"
 node --input-type=module <<'NODE'
@@ -50,11 +50,12 @@ const { readRun, recordPictures } = await load('lib/manifest.mjs')
 const { scratchDir, removeScratchDir } = await load('lib/scratch.mjs')
 const { MAX_BYTES, cleanPng } = await load('lib/png.mjs')
 const { inWorkTree } = await load('lib/export.mjs')
-const { DEVICE_NAME, STATUS_BAR_ARGS } = simMod
+const { DEVICE_NAME } = simMod
 
 const ROOT = path.join(HOME, 'Library', 'Caches', 'phone-sim-before')
 const CACHE = path.join(ROOT, 'example-owner__demo-app')
 const PRODUCTS = path.join(CACHE, 'DerivedData', 'Build', 'Products', 'Debug-iphonesimulator')
+const LOCKFILE = path.join(ROOT, 'run.lock')
 
 // What a run may never leave behind, pass or fail: the lock, the work folder, a built app.
 function leftovers(root = ROOT) {
@@ -70,6 +71,7 @@ function leftovers(root = ROOT) {
   }
   return left
 }
+const readMaybe = f => { try { return fs.readFileSync(f, 'utf8') } catch { return null } }
 
 let failures = 0
 let passed = 0
@@ -77,8 +79,7 @@ async function test(name, fn) {
   const t0 = Date.now()
   try {
     await fn()
-    const left = leftovers()
-    assert.deepEqual(left, [], 'the case left work behind')
+    assert.deepEqual(leftovers(), [], 'the case left work behind')
     passed++
     console.log(`ok - ${name}${process.env.PSB_TIMES ? ` (${Date.now() - t0} ms)` : ''}`)
   } catch (e) {
@@ -86,7 +87,7 @@ async function test(name, fn) {
     console.log(`not ok - ${name}\n  ${(e.stack || String(e)).split('\n').slice(0, 8).join('\n  ')}`)
   }
   // Each case starts clean.
-  fs.rmSync(path.join(ROOT, 'run.lock'), { force: true })
+  fs.rmSync(LOCKFILE, { force: true })
   for (const l of leftovers()) if (l.endsWith('/run')) fs.rmSync(path.join(ROOT, l), { recursive: true, force: true })
   fs.rmSync(PRODUCTS, { recursive: true, force: true })
 }
@@ -104,15 +105,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
 const waitDead = async (pid, ms = 4000) => { for (let t = 0; t < ms && alive(pid); t += 25) await sleep(25); return !alive(pid) }
 const deadPid = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout)
+const err = (code, extra) => Object.assign(new Error(`${code}: made-up`), { code, ...(extra ? { extra } : {}) })
 
 // ---------- a made-up product in a throwaway git repo ----------
 
 const SLUG = 'example-owner/demo-app'
 const ORIGIN = `https://github.com/${SLUG}.git`
 const WORKFLOW = '.github/workflows/phone.yml'
+const JOB = 'phone tests'
 const PROJECT = 'ios/DemoApp.xcodeproj'
 const FIXDIR = 'api/fixtures'
 const RT_ID = 'com.apple.CoreSimulator.SimRuntime.iOS-99-1'
+const OTHER_RT = 'com.apple.CoreSimulator.SimRuntime.iOS-98-0'
 const TY_ID = 'com.apple.CoreSimulator.SimDeviceType.iPhone-99'
 const OTHER_TY = 'com.apple.CoreSimulator.SimDeviceType.iPhone-98'
 const BUNDLE = 'com.example.demoapp'
@@ -120,7 +124,7 @@ const ARGS = ['--stub-day', '-demo.skipWelcome', 'YES']
 const iphone = (over = {}) => ({
   workflow: WORKFLOW,
   artifact_pattern: 'demo-shots-*',
-  job: 'phone tests',
+  job: JOB,
   scheme: 'DemoApp',
   project: PROJECT,
   device_type: 'iPhone 99',
@@ -151,6 +155,7 @@ const agenda = day => ({ day, items: [{ title: `made-up item ${day}`, note: 'lin
 const NOTES = { notes: ['made-up note'] }
 // The default branch's block launches with other arguments than the one c0 carries.
 const BRANCH_ARGS = ['--from-default-branch']
+const RESOLVED = 'ios/DemoApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
 // One commit's tree: path -> text, or { link } for a symlink.
 const treeAt = (day, more = {}) => ({
   'ios/DemoApp.xcodeproj/project.pbxproj': `// made-up project ${day}\n`,
@@ -172,36 +177,45 @@ function writeTree(dir, files) {
 }
 // main: c0 (normal, its own block naming other launch arguments), c1 (the agenda fixture is
 // a symlink inside the export), c2 (the fixtures folder is a symlink), c3 (no agenda
-// fixture), c4 (normal, Package.resolved, the default branch's block); s1 off c4 is not on
-// main.
+// fixture), c4 (normal, Package.resolved, the default branch's block), c5 and c6 (the same
+// commit time, App.swift changed), then m, a merge of feature (f1) into c6. s1 off c4 is not
+// on main.
+const SAME_TIME = '2020-01-02T03:04:05Z'
+const SAME_SECS = Date.parse(SAME_TIME) / 1000
 function makeRepo() {
   const dir = mk('repo')
   git(dir, ['init', '-q', '-b', 'main'])
   git(dir, ['remote', 'add', 'origin', ORIGIN])
-  const commit = (n, files) => {
+  const commit = (n, files, env = {}) => {
     writeTree(dir, files)
     git(dir, ['add', '-A'])
-    git(dir, ['commit', '-q', '-m', n])
+    git(dir, ['commit', '-q', '-m', n], env)
     return git(dir, ['rev-parse', 'HEAD'])
   }
   const evil = { iphone: iphone({ launch: { arguments: ['--evil'], environment: { APP_STUB_EVIL: 'yes' } } }) }
   const good = { iphone: iphone({ launch: { arguments: BRANCH_ARGS, environment: { APP_STUB_AGENDA: { fixture_body: 'agenda.get.json', encoding: 'json' } } } }) }
+  const tip = (day, more = {}) => treeAt(day, { [RESOLVED]: '{"pins":[],"version":2}\n', '.linear-project.json': JSON.stringify({ pictures: good }), ...more })
   const c = []
   c.push(commit('c0', treeAt('c0', { '.linear-project.json': JSON.stringify({ pictures: evil }) })))
   c.push(commit('c1', treeAt('c1', { 'api/other/agenda.json': fixture('/api/agenda', agenda('other')), [`${FIXDIR}/agenda.get.json`]: { link: '../other/agenda.json' } })))
   const moved = Object.fromEntries(Object.entries(treeAt('c2')).map(([k, v]) => [k.replace(`${FIXDIR}/`, 'api/stash/'), v]))
   c.push(commit('c2', { ...moved, [FIXDIR]: { link: 'stash' } }))
   c.push(commit('c3', treeAt('c3', { [`${FIXDIR}/agenda.get.json`]: null })))
-  c.push(commit('c4', treeAt('c4', {
-    'ios/DemoApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved': '{"pins":[],"version":2}\n',
-    '.linear-project.json': JSON.stringify({ pictures: good }),
-  })))
+  c.push(commit('c4', tip('c4')))
   git(dir, ['checkout', '-q', '-b', 'side'])
   const s1 = commit('s1', treeAt('s1'))
   git(dir, ['checkout', '-q', 'main'])
-  git(dir, ['update-ref', 'refs/remotes/origin/main', c[4]])
+  const same = { GIT_COMMITTER_DATE: SAME_TIME, GIT_AUTHOR_DATE: SAME_TIME }
+  c.push(commit('c5', tip('c4', { 'ios/DemoApp/App.swift': '// made-up source five\n' }), same))
+  c.push(commit('c6', tip('c4', { 'ios/DemoApp/App.swift': '// made-up source six\n' }), same))
+  git(dir, ['checkout', '-q', '-b', 'feature'])
+  const f1 = commit('f1', tip('c4', { 'ios/DemoApp/App.swift': '// made-up source six\n', 'ios/DemoApp/Feature.swift': '// made-up feature\n' }))
+  git(dir, ['checkout', '-q', 'main'])
+  git(dir, ['merge', '-q', '--no-ff', '-m', 'm', 'feature'])
+  const m = git(dir, ['rev-parse', 'HEAD'])
+  git(dir, ['update-ref', 'refs/remotes/origin/main', m])
   git(dir, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'])
-  return { dir, c, s1 }
+  return { dir, c, s1, f1, m }
 }
 const repo = makeRepo()
 
@@ -243,77 +257,149 @@ const proc = (pid, name, command = name) => ({ pid, pgid: pid, name, command })
 const LAUNCHD = proc(1, '/sbin/launchd')
 const LISTENER = proc(4001, '/Users/demo/actions-runner-demo/bin/Runner.Listener')
 const WORKER = proc(4002, '/Users/demo/actions runner two/bin/Runner.Worker')
+const XCB = proc(4100, '/Applications/Xcode 99.app/Contents/Developer/usr/bin/xcodebuild', 'xcodebuild test -scheme Other')
+const appPath = udid => `/Users/demo/Library/Developer/CoreSimulator/Devices/${udid}/data/Containers/Bundle/Application/0A/DemoApp.app/DemoApp`
 
-// world: { devices, runtimes, types, pressure, procs, ci, shots, appNames, bundleId,
-//          buildError, ciError, psError, pressureError, on: { fn: world => ... } }
+// world: { devices, runtimes, types, pressure, pressureSeq, procs, ci, jobs, shots, appNames,
+//          appLink, noPlist, bundleId, appPid, appGone, appElsewhere, starts, fail: { fn: error },
+//          buildError, ciError, jobsError, psError, pressureError, on: { fn: (world, calls) => ... } }
 function stub(w = {}) {
-  const world = { devices: [], runtimes: [RT], types: TYPES, pressure: 1, procs: [LAUNCHD, LISTENER], ci: { in_progress: false, runs: [] }, shots: [A, A], appNames: ['DemoApp.app'], bundleId: BUNDLE, ...w }
+  const world = {
+    devices: [], runtimes: [RT], types: TYPES, pressure: 1, procs: [LAUNCHD, LISTENER], ci: { in_progress: false, runs: [] }, jobs: {},
+    shots: [A], appNames: ['DemoApp.app'], bundleId: BUNDLE, appPid: 5151, starts: {}, fail: {}, ...w,
+  }
   const calls = []
   const hook = (fn, args = []) => { calls.push({ fn, args }); world.on?.[fn]?.(world, calls) }
-  const own = udid => {
-    const d = world.devices.find(x => x.udid === udid)
-    if (!d || d.name !== DEVICE_NAME) throw Object.assign(new Error('device_refused: stub'), { code: 'device_refused' })
-    return d
+  const failIf = fn => { if (world.fail[fn]) throw world.fail[fn] }
+  // As the real layer: a udid no longer listed is gone (retryable); another name, refused.
+  const own = (udid, what) => {
+    const found = world.devices.filter(x => x.udid === udid)
+    if (!found.length) throw err('device_failed', { call: `simctl ${what}`, reason: 'device_gone' })
+    if (found.length !== 1 || found[0].name !== DEVICE_NAME) throw err('device_refused', { call: `simctl ${what}` })
+    return found[0]
   }
+  const booted = (d, what) => assert.equal(d.state, 'Booted', `${what} needs a booted device`)
   let shotN = 0
-  const client = {
-    async listDevices() { hook('listDevices'); return structuredClone(world.devices) },
-    async listRuntimes() { hook('listRuntimes'); return structuredClone(world.runtimes) },
-    async listDeviceTypes() { hook('listDeviceTypes'); return structuredClone(world.types) },
-    async create(type, rt) { hook('create', [type, rt]); const d = device({ runtime: rt, deviceType: type }); world.devices.push(d); return d.udid },
-    async shutdown(udid) { const d = own(udid); if (d.state === 'Shutdown') return false; hook('shutdown', [udid]); d.state = 'Shutdown'; return true },
-    async erase(udid) { const d = own(udid); assert.equal(d.state, 'Shutdown', 'erase needs a shut-down device'); hook('erase', [udid]) },
-    async deleteDevice(udid) { own(udid); hook('delete', [udid]); world.devices = world.devices.filter(x => x.udid !== udid) },
-    async boot(udid) { const d = own(udid); hook('boot', [udid]); d.state = 'Booted' },
-    async install(udid, app) { own(udid); hook('install', [udid, app]); assert.ok(fs.existsSync(path.join(app, 'Info.plist'))) },
-    async launch(udid, id, args, settings) { own(udid); hook('launch', [udid, id, args, settings]) },
-    async statusBar(udid) { own(udid); hook('statusBar', [udid]) },
-    async screenshot(udid, file) { own(udid); hook('screenshot', [udid, file]); fs.writeFileSync(file, world.shots[Math.min(shotN++, world.shots.length - 1)]) },
-    async build(o) {
-      hook('build', [o])
-      if (world.buildError) throw world.buildError
-      const p = path.join(o.derivedData, 'Build', 'Products', 'Debug-iphonesimulator')
-      fs.mkdirSync(p, { recursive: true })
-      for (const n of world.appNames) { fs.mkdirSync(path.join(p, n), { recursive: true }); fs.writeFileSync(path.join(p, n, 'Info.plist'), 'made-up') }
-    },
-    async bundleId(app) { hook('bundleId', [app]); return world.bundleId },
-    async processes() { hook('processes'); if (world.psError) throw world.psError; return structuredClone(world.procs.filter(p => !p.real || alive(p.pid))) },
-    async pressure() { hook('pressure'); if (world.pressureError) throw world.pressureError; return world.pressure },
-    shutdownSync() { return false },
+  const make = deadline => {
+    const inTime = call => { if (deadline && Date.now() > deadline) throw err('timeout', { call, reason: 'overall' }) }
+    return {
+      async listDevices() { inTime('simctl list'); hook('listDevices'); return structuredClone(world.devices) },
+      async listRuntimes() { inTime('simctl list'); hook('listRuntimes'); return structuredClone(world.runtimes) },
+      async listDeviceTypes() { inTime('simctl list'); hook('listDeviceTypes'); return structuredClone(world.types) },
+      async create(type, rt) { inTime('simctl create'); hook('create', [type, rt]); failIf('create'); const d = device({ runtime: rt, deviceType: type }); world.devices.push(d); return d.udid },
+      async shutdown(udid) { inTime('simctl shutdown'); const d = own(udid, 'shutdown'); if (d.state === 'Shutdown') return false; hook('shutdown', [udid]); failIf('shutdown'); d.state = 'Shutdown'; world.app = null; return true },
+      async erase(udid) { inTime('simctl erase'); const d = own(udid, 'erase'); assert.equal(d.state, 'Shutdown', 'erase needs a shut-down device'); hook('erase', [udid]); failIf('erase') },
+      async deleteDevice(udid) { inTime('simctl delete'); own(udid, 'delete'); hook('delete', [udid]); world.devices = world.devices.filter(x => x.udid !== udid) },
+      async boot(udid) { inTime('simctl boot'); const d = own(udid, 'boot'); hook('boot', [udid]); failIf('boot'); d.state = 'Booted' },
+      async install(udid, app) { inTime('simctl install'); const d = own(udid, 'install'); booted(d, 'install'); hook('install', [udid, app]); failIf('install'); assert.ok(fs.existsSync(path.join(app, 'Info.plist'))) },
+      async launch(udid, id, args, settings) {
+        inTime('simctl launch')
+        simMod.checkLaunch(id, args, settings)
+        const d = own(udid, 'launch')
+        booted(d, 'launch')
+        hook('launch', [udid, id, args, settings])
+        failIf('launch')
+        world.app = { pid: world.appPid, udid }
+        return world.appPid
+      },
+      async statusBar(udid) { inTime('simctl status_bar'); booted(own(udid, 'status_bar'), 'status bar'); hook('statusBar', [udid]) },
+      async screenshot(udid, file) { inTime('simctl io'); booted(own(udid, 'io screenshot'), 'screenshot'); hook('screenshot', [udid, file]); failIf('screenshot'); fs.writeFileSync(file, world.shots[Math.min(shotN++, world.shots.length - 1)]) },
+      async build(o) {
+        inTime('xcodebuild build')
+        hook('build', [o])
+        if (world.buildError) throw world.buildError
+        const p = path.join(o.derivedData, 'Build', 'Products', 'Debug-iphonesimulator')
+        fs.mkdirSync(p, { recursive: true })
+        for (const n of world.appNames) {
+          if (world.appLink) { fs.symlinkSync(mk('apps-elsewhere', n), path.join(p, n)); continue }
+          fs.mkdirSync(path.join(p, n), { recursive: true })
+          if (!world.noPlist) fs.writeFileSync(path.join(p, n, 'Info.plist'), 'made-up')
+        }
+      },
+      async bundleId(app) {
+        hook('bundleId', [app])
+        if (!simMod.BUNDLE_ID.test(world.bundleId)) throw err('bad_bundle_id', { call: 'plutil' })
+        return world.bundleId
+      },
+      async processes() {
+        inTime('ps comm')
+        hook('processes')
+        if (world.psError) throw world.psError
+        const list = world.procs.filter(p => !p.real || alive(p.pid))
+        const d = world.app && world.devices.find(x => x.udid === world.app.udid)
+        if (d?.state === 'Booted' && !world.appGone) list.push(proc(world.app.pid, world.appElsewhere ? '/Applications/Other.app/Contents/MacOS/Other' : appPath(world.app.udid)))
+        return structuredClone(list)
+      },
+      async pressure() {
+        inTime('sysctl')
+        hook('pressure')
+        if (world.pressureError) throw world.pressureError
+        return world.pressureSeq?.length ? world.pressureSeq.shift() : world.pressure
+      },
+      processStart(pid) { calls.push({ fn: 'processStart', args: [pid] }); return pid in world.starts ? world.starts[pid] : `start-${pid}` },
+      shutdownSync() { return false },
+    }
   }
-  const sim = { ...simMod, makeSimulator: opts => { calls.push({ fn: 'makeSimulator', args: [opts.deadline] }); return client } }
-  const gh = { ...github, iphoneRunsInProgress: async q => { hook('ci', [q]); if (world.ciError) throw world.ciError; return structuredClone(world.ci) } }
-  return { sim, gh, calls, world }
+  const sim = { ...simMod, makeSimulator: opts => { calls.push({ fn: 'makeSimulator', args: [opts.deadline] }); return make(opts.deadline) } }
+  const gh = {
+    ...github,
+    iphoneRunsInProgress: async q => { hook('ci', [q]); if (world.ciError) throw world.ciError; return structuredClone(world.ci) },
+    makeClient: o => ({ runJobs: async id => { hook('runJobs', [id, o]); if (world.jobsError) throw world.jobsError; return structuredClone(world.jobs[id] ?? []) } }),
+  }
+  return { sim, gh, calls, world, make }
 }
 
 let outCount = 0
 const freshOut = () => scratchDir({ repo: 'demo-app', issue: `DEMO-${++outCount}` })
 const sink = () => { let s = ''; return { write: d => { s += d }, text: () => s } }
-const FAST = { settleFirstMs: 0, shotIntervalMs: 0, maxShots: 6, termGraceMs: 150, totalMs: 60_000 }
+const FAST = { settleFirstMs: 0, captureIntervalMs: 0, maxCaptures: 6, termGraceMs: 150, totalMs: 60_000, pressureWaitMs: 0, pressurePollMs: 0, minFreeBytes: 1 }
 const ENV = { PATH: process.env.PATH, HOME }
 
-async function takeWith(w, args, { env = ENV, config = CFG, limits = FAST, cwd = repo.dir } = {}) {
+// Every run is checked at once: one JSON object printed, nothing left behind (a lock that was
+// there before and is unchanged is another run's), and the device shut down.
+async function takeWith(w, args, { env = ENV, config = CFG, limits = FAST, cwd = repo.dir, booted = false } = {}) {
   const s = stub(w)
   const stdout = sink()
   const stderr = sink()
   const argv = [...(config ? ['--config', config] : []), ...args]
+  const lockBefore = readMaybe(LOCKFILE)
   const res = await run(argv, { cwd, env, sim: s.sim, github: s.gh, stdout, stderr, limits })
   assert.deepEqual(JSON.parse(stdout.text()), res.result, 'one JSON object is printed')
+  const left = leftovers().filter(l => !(l === 'run.lock' && lockBefore !== null && readMaybe(LOCKFILE) === lockBefore))
+  assert.deepEqual(left, [], `the run left work behind: ${JSON.stringify(res.result).slice(0, 300)}`)
+  const d = res.result.udid && s.world.devices.find(x => x.udid === res.result.udid)
+  if (d && !booted) assert.equal(d.state, 'Shutdown', `the device was shut down: ${res.result.code ?? 'pass'}`)
   return { ...res, calls: s.calls, world: s.world, fns: s.calls.map(c => c.fn), stderr: stderr.text() }
+}
+
+// The two shapes, as the header lists them.
+const PASS_KEYS = ['ok', 'tool', 'config', 'repo', 'commit', 'dir', 'device', 'udid', 'device_created', 'devices_deleted', 'bundle_id', 'packages_pinned', 'sources_retimed', 'clock', 'captures_taken', 'pressure', 'pictures', 'swept', 'timings', 'seconds']
+const PASS_MAYBE = ['cleanup', 'device_left_booted']
+const FAIL_KEYS = ['ok', 'code', 'message', 'retryable', 'seconds', 'timings', 'step']
+const FAIL_MAYBE = ['reason', 'at', 'call', 'exit', 'cause', 'level', 'pids', 'runs', 'job', 'run_reasons', 'free_gb', 'captures_taken', 'cache_reset', 'udid', 'device_created', 'devices_deleted', 'swept', 'cleanup', 'device_left_booted']
+const STEPS = ['start', 'export', 'build', 'boot', 'install', 'launch', 'settle', 'record']
+const shape = (res, need, maybe) => {
+  for (const k of need) assert.ok(k in res, `${k} is present`)
+  for (const k of Object.keys(res)) assert.ok(need.includes(k) || maybe.includes(k), `${k} is a listed key`)
 }
 const ok = r => {
   assert.equal(r.exitCode, 0, `wanted ok, got ${JSON.stringify(r.result)}`)
   assert.equal(r.result.ok, true)
+  shape(r.result, PASS_KEYS, PASS_MAYBE)
   assert.equal(typeof r.result.seconds, 'number')
   return r.result
 }
-const RETRYABLE = ['busy', 'timeout', 'interrupted', 'disk_full', 'boot_failed', 'device_failed', 'install_failed', 'screenshot_failed', 'not_settled']
+// The retry rule, written out from the header.
+const RETRY_YES = ['busy', 'timeout', 'interrupted', 'disk_full', 'device_failed', 'boot_failed', 'install_failed', 'launch_failed', 'screenshot_failed', 'app_not_running', 'not_settled']
+const retryableOf = (code, reason) => RETRY_YES.includes(code) || (code === 'build_failed' && ['packages', 'infra'].includes(reason)) || (code === 'io_error' && reason === 'transient')
 const failed = (r, code, reason) => {
   assert.equal(r.exitCode, 1)
   assert.equal(r.result.ok, false)
   assert.equal(r.result.code, code, `wanted ${code}, got ${r.result.code}: ${r.result.message}`)
   if (reason !== undefined) assert.equal(r.result.reason, reason)
-  assert.equal(r.result.retryable, RETRYABLE.includes(code) || (code === 'build_failed' && r.result.reason === 'packages'), `${code}: retryable`)
+  assert.equal(r.result.retryable, retryableOf(code, r.result.reason), `${code}: retryable`)
+  shape(r.result, FAIL_KEYS, FAIL_MAYBE)
+  assert.ok(STEPS.includes(r.result.step), `step ${r.result.step}`)
   assert.equal(typeof r.result.seconds, 'number')
   return r.result
 }
@@ -328,30 +414,36 @@ const b64 = v => Buffer.from(JSON.stringify(v), 'utf8').toString('base64')
 await test('a flag that names a device is refused before anything runs', async () => {
   for (const extra of [['--device', 'Demo-Dev'], ['--udid=00000000-0000-4000-8000-000000000001'], ['--simulator', 'x'], ['--destination', 'platform=iOS Simulator,name=Demo-Dev'], ['-destination', 'x'], ['--runtime', 'iOS 99.1'], ['--DEVICE=x']]) {
     const r = await takeWith({}, shot(freshOut(), extra))
-    failed(r, 'device_refused')
+    assert.equal(failed(r, 'device_refused', 'flag').step, 'start')
     assert.deepEqual(r.calls, [], `${extra[0]}: nothing ran`)
   }
 })
 
 await test('a flag that adds a launch setting is refused; so is any way to ask for a Release build', async () => {
-  for (const extra of [['--env', 'APP_STUB_AGENDA=x'], ['--launch-arg', '--real-data'], ['--arg=x'], ['--environment', 'x'], ['--fixture', 'x.json']])
-    failed(await takeWith({}, shot(freshOut(), extra)), 'launch_refused')
+  for (const extra of [['--env', 'APP_STUB_AGENDA=x'], ['--launch-arg', '--real-data'], ['--arg=x'], ['--environment', 'x'], ['--fixture', 'x.json']]) {
+    const r = await takeWith({}, shot(freshOut(), extra))
+    failed(r, 'launch_refused', 'flag')
+    assert.deepEqual(r.calls, [])
+  }
   for (const extra of [['--configuration', 'Release'], ['--release'], ['-configuration', 'Release'], ['--configuration=Debug']]) {
     const r = await takeWith({}, shot(freshOut(), extra))
-    failed(r, 'release_refused')
+    failed(r, 'release_refused', 'flag')
     assert.deepEqual(r.calls, [])
   }
   // --config is the block override, not a configuration.
   assert.equal(parseArgs(['--config', 'x', '--commit', 'c', '--shot', 'Home', '--out', 'o']).config, 'x')
 })
 
-await test('shot names: the fetch tool\'s grammar, three at most, no repeats', async () => {
-  failed(await takeWith({}, ['--commit', repo.c[4], '--shot', 'Home.png', '--out', freshOut()]), 'bad_name')
-  failed(await takeWith({}, ['--commit', repo.c[4], '--shot', `Home_0_${crypto.randomUUID()}`, '--out', freshOut()]), 'bad_name')
-  failed(await takeWith({}, ['--commit', repo.c[4], '--shot', 'x'.repeat(187), '--out', freshOut()]), 'bad_name')
+await test('shot names: the fetch tool\'s grammar, three at most, no repeats; the edges pass', async () => {
+  for (const name of ['Home.png', `Home_0_${crypto.randomUUID()}`, 'x'.repeat(187), '.hidden', '-dash'])
+    failed(await takeWith({}, ['--commit', repo.c[4], `--shot=${name}`, '--out', freshOut()]), 'bad_name')
   failed(await takeWith({}, ['--commit', repo.c[4], ...['a', 'b', 'c', 'd'].flatMap(s => ['--shot', s]), '--out', freshOut()]), 'bad_arg')
   failed(await takeWith({}, ['--commit', repo.c[4], '--shot', 'Home', '--shot', 'home', '--out', freshOut()]), 'bad_arg')
   failed(await takeWith({}, ['--commit', repo.c[4], '--shot', 'Home', '--out', freshOut(), '--skip-busy-check']), 'bad_arg')
+  // Exactly three names, and a 186-character name, pass.
+  const res = ok(await takeWith({}, ['--commit', repo.c[4], ...['a', 'b', 'x'.repeat(186)].flatMap(s => ['--shot', s]), '--out', freshOut()]))
+  assert.deepEqual(res.pictures.map(p => p.name), ['a', 'b', 'x'.repeat(186)])
+  removeScratchDir(res.dir)
 })
 
 await test('a SIMCTL_CHILD_ setting in the environment is refused outright; other parent settings never reach the launch', async () => {
@@ -371,21 +463,38 @@ await test('a SIMCTL_CHILD_ setting in the environment is refused outright; othe
   removeScratchDir(pass.result.dir)
 })
 
-await test('a block launch setting named DYLD_ or SIMCTL_ is refused', async () => {
+await test('a block launch setting named DYLD_ or SIMCTL_ is refused; a --config that is a symlink is refused', async () => {
   for (const name of ['DYLD_INSERT_LIBRARIES', 'SIMCTL_CHILD_X']) {
     const cfg = cfgFile({ launch: { arguments: [], environment: { [name]: '/made-up/lib' } } })
     const r = await takeWith({}, shot(freshOut()), { config: cfg })
     failed(r, 'launch_refused', 'refused_name')
     assert.ok(!has(r, 'build'))
   }
+  const link = path.join(mk('cfg-link'), 'pictures.json')
+  fs.symlinkSync(CFG, link)
+  const r = await takeWith({}, shot(freshOut()), { config: link })
+  failed(r, 'config_symlink')
+  assert.deepEqual(r.calls, [])
 })
 
 // ---------- the commit and the block ----------
 
-await test('a commit that is not on the default branch is refused before any work', async () => {
-  const r = await takeWith({}, ['--commit', repo.s1, '--shot', 'Home', '--out', freshOut()])
+await test('a commit that is not on the default branch is refused before any work, a tag or local branch named like origin/main included', async () => {
+  let r = await takeWith({}, ['--commit', repo.s1, '--shot', 'Home', '--out', freshOut()])
   failed(r, 'not_on_default_branch')
+  assert.match(r.result.message, /refs\/remotes\/origin\/main/)
   assert.deepEqual(r.calls, [])
+  // git resolves a tag, then a local branch, before the remote branch of the same short name.
+  for (const [make, drop] of [[['tag', 'origin/main', repo.s1], ['tag', '-d', 'origin/main']], [['branch', 'origin/main', repo.s1], ['branch', '-D', 'origin/main']]]) {
+    git(repo.dir, make)
+    try {
+      r = await takeWith({}, ['--commit', repo.s1, '--shot', 'Home', '--out', freshOut()])
+      failed(r, 'not_on_default_branch')
+      assert.ok(!has(r, 'build'))
+    } finally {
+      git(repo.dir, drop)
+    }
+  }
 })
 
 await test('the block comes from the default branch, never from the pictured commit', async () => {
@@ -399,6 +508,22 @@ await test('the block comes from the default branch, never from the pictured com
   removeScratchDir(res.dir)
 })
 
+await test('a before beside an after: --commit must be the first parent of the after\'s merge', async () => {
+  const after = (out, details) => recordPictures({ dir: out, tool: 'phone-ci-fetch', pictures: [{ name: 'iphone-Home-after', png: B, source: 'ci_screenshots', commit: details ? repo.c[4] : repo.m, clock: '2030-01-01T00:00:00Z', device: 'iPhone 99, iOS 99.1', ...(details ? { details } : {}) }] })
+  // With details, the merge commit decides, not the picture's own commit.
+  for (const details of [{ side: 'after', merge_commit: repo.m }, null]) {
+    const out = freshOut()
+    after(out, details)
+    let r = await takeWith({}, ['--commit', repo.c[4], '--shot', 'Home', '--out', out])
+    failed(r, 'pair_mismatch')
+    assert.ok(!has(r, 'build') && !has(r, 'listDevices'), 'refused before the lock and the build')
+    r = await takeWith({}, ['--commit', repo.c[6], '--shot', 'Home', '--out', out])
+    const res = ok(r)
+    assert.deepEqual(readRun(out).pictures.map(p => p.name).sort(), ['iphone-Home-after', 'iphone-Home-before'])
+    removeScratchDir(res.dir)
+  }
+})
+
 // ---------- a whole run ----------
 
 await test('a pass: a missing device is created with the block\'s type and runtime, erased, booted, and pictured once for every shot', async () => {
@@ -408,11 +533,13 @@ await test('a pass: a missing device is created with the block\'s type and runti
   const create = r.calls.find(c => c.fn === 'create')
   assert.deepEqual(create.args, [TY_ID, RT_ID])
   assert.equal(res.device_created, true)
+  assert.deepEqual(res.devices_deleted, [])
   assert.equal(res.udid, r.world.devices[0].udid)
-  // The order, every time.
+  assert.equal(res.repo, SLUG)
+  assert.equal(res.commit, repo.c[4])
+  // The order, every time: the pictures are recorded before the shutdown.
   const order = r.fns.filter(f => ['create', 'build', 'erase', 'boot', 'install', 'statusBar', 'launch', 'screenshot', 'shutdown'].includes(f))
-  assert.deepEqual(order, ['create', 'build', 'erase', 'boot', 'install', 'statusBar', 'launch', 'screenshot', 'screenshot', 'shutdown'])
-  assert.equal(r.world.devices[0].state, 'Shutdown')
+  assert.deepEqual(order, ['create', 'build', 'erase', 'boot', 'install', 'statusBar', 'launch', 'screenshot', 'screenshot', 'screenshot', 'shutdown'])
   // One build of the exported commit, Debug only (no key for it), pinned to its resolved file.
   const build = r.calls.find(c => c.fn === 'build').args[0]
   assert.equal(build.project, path.join(CACHE, 'run', 'src', PROJECT))
@@ -423,9 +550,8 @@ await test('a pass: a missing device is created with the block\'s type and runti
   assert.equal(build.pinned, true)
   assert.equal(res.packages_pinned, true)
   assert.deepEqual(r.calls.find(c => c.fn === 'install').args, [res.udid, path.join(PRODUCTS, 'DemoApp.app')])
-  // The pictures: one screenshot recorded under both names, source simulator.
-  assert.equal(res.pictures.length, 2)
-  assert.deepEqual(res.pictures.map(p => p.picture), ['iphone-Home-Screen-before', 'iphone-Day.Empty-before'])
+  // The pictures: one capture recorded under both names, source simulator.
+  assert.deepEqual(res.pictures.map(p => [p.name, p.picture, p.commit]), [['Home-Screen', 'iphone-Home-Screen-before', repo.c[4]], ['Day.Empty', 'iphone-Day.Empty-before', repo.c[4]]])
   assert.equal(res.pictures[0].sha256, res.pictures[1].sha256)
   const back = readRun(out)
   assert.equal(back.tool, 'phone-sim-before')
@@ -434,14 +560,19 @@ await test('a pass: a missing device is created with the block\'s type and runti
     assert.equal(p.commit, repo.c[4])
     assert.equal(p.device, 'iPhone 99, iOS 99.1')
     assert.equal(p.pixels_sha256, pixels(A))
+    assert.equal(p.clock, res.clock)
     assert.equal(p.details.bundle_id, BUNDLE)
     assert.equal(p.details.configuration, 'Debug')
     assert.equal(p.details.status_bar_time, '9:41')
     assert.equal(p.details.clock_from, 'capture_time')
+    assert.equal(p.details.captures_taken, 3)
   }
-  assert.equal(res.shots_taken, 2)
+  assert.match(res.clock, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+  assert.ok(Math.abs(Date.parse(res.clock) - Date.now()) < 60_000)
+  assert.equal(res.captures_taken, 3)
+  assert.deepEqual(res.pressure, { start: 1, build: 1, boot: 1, screenshot: 1 })
   assert.deepEqual(Object.keys(res.timings).sort(), ['boot', 'build', 'export', 'install_launch', 'screenshot'])
-  // The cache stays, outside git; the export and the app are gone (checked after every case).
+  // The cache stays, outside git; the export and the app are gone (checked after every run).
   assert.ok(fs.existsSync(path.join(CACHE, 'DerivedData')))
   assert.equal(inWorkTree(path.join(CACHE, 'DerivedData', 'x')), null)
   // Four busy checks, each asking about CI runs of the block's workflow.
@@ -451,16 +582,18 @@ await test('a pass: a missing device is created with the block\'s type and runti
     assert.equal(c.args[0].workflow, WORKFLOW)
     assert.equal(c.args[0].repoDir, fs.realpathSync(repo.dir))
     assert.equal(typeof c.args[0].deadline, 'number')
+    assert.equal(c.args[0].limits.ghMs, github.DEFAULT_LIMITS.ghMs)
   }
   assert.ok(idx(r, 'ci') < idx(r, 'listRuntimes'), 'the start check comes before the device')
   removeScratchDir(out)
 })
 
-await test('the tool\'s own device is kept when it fits, and erased before every install', async () => {
+await test('the tool\'s own device is kept when it fits, shut down before the erase, and erased before every install', async () => {
   const d = device()
   const w = { devices: [d] }
   for (let i = 0; i < 2; i++) {
-    const r = await takeWith(w, shot(freshOut()))
+    // Something boots it between the device check and the erase.
+    const r = await takeWith({ ...w, on: { build: x => { x.devices[0].state = 'Booted' } } }, shot(freshOut()))
     const res = ok(r)
     assert.equal(res.udid, d.udid)
     assert.equal(res.device_created, false)
@@ -471,8 +604,8 @@ await test('the tool\'s own device is kept when it fits, and erased before every
   }
 })
 
-await test('a device of another type, an unavailable one, or two of the name are deleted and one is made', async () => {
-  for (const devices of [[device({ deviceType: OTHER_TY })], [device({ isAvailable: false })], [device(), device({ state: 'Booted' })]]) {
+await test('a device of another type, another runtime, an unavailable one, or two of the name are deleted and one is made', async () => {
+  for (const devices of [[device({ deviceType: OTHER_TY })], [device({ runtime: OTHER_RT })], [device({ isAvailable: false })], [device(), device({ state: 'Booted' })]]) {
     const before = devices.map(x => x.udid)
     const r = await takeWith({ devices }, shot(freshOut()))
     const res = ok(r)
@@ -493,7 +626,7 @@ await test('other simulators are never touched', async () => {
   removeScratchDir(res.dir)
 })
 
-await test('a missing or unavailable runtime, or a missing device type, is refused: nothing is made or built', async () => {
+await test('runtimes and device types: by name or identifier; an available one of two; missing or unavailable is refused', async () => {
   const cases = [
     [{ runtimes: [] }, 'runtime_missing'],
     [{ runtimes: [{ ...RT, isAvailable: false }] }, 'runtime_missing'],
@@ -505,6 +638,18 @@ await test('a missing or unavailable runtime, or a missing device type, is refus
     failed(r, code)
     assert.ok(!has(r, 'create') && !has(r, 'build') && !has(r, 'delete'))
   }
+  let res = ok(await takeWith({ runtimes: [{ ...RT, isAvailable: false }, RT] }, shot(freshOut())))
+  removeScratchDir(res.dir)
+  const r = await takeWith({}, shot(freshOut()), { config: cfgFile({ device_type: TY_ID, runtime: RT_ID }) })
+  res = ok(r)
+  assert.deepEqual(r.calls.find(c => c.fn === 'create').args, [TY_ID, RT_ID])
+  removeScratchDir(res.dir)
+})
+
+await test('the stub client has exactly the real client\'s methods', async () => {
+  const real = Object.keys(simMod.makeSimulator({ env: ENV })).sort()
+  assert.deepEqual(Object.keys(stub().make()).sort(), real)
+  assert.ok(real.includes('processStart'))
 })
 
 // ---------- launch settings from fixtures ----------
@@ -525,7 +670,7 @@ await test('fixture-body settings are built from the exported commit\'s fixtures
 await test('a fixture that is a symlink, a fixtures folder that is a symlink, or a missing fixture is refused before the build', async () => {
   for (const [i, code] of [[1, 'bad_fixture'], [2, 'symlink_refused'], [3, 'fixture_missing']]) {
     const r = await takeWith({}, ['--commit', repo.c[i], '--shot', 'Home', '--out', freshOut()])
-    failed(r, code)
+    assert.equal(failed(r, code).step, 'export')
     assert.ok(!has(r, 'build'), `${code}: nothing built`)
   }
   // A fixture body naming a path is refused by the block check.
@@ -535,76 +680,174 @@ await test('a fixture that is a symlink, a fixtures folder that is a symlink, or
   assert.ok(!has(r, 'build'))
 })
 
+// ---------- a warm build ----------
+
+await test('a warm build: another commit\'s export is retimed to now, the same commit\'s is not, and a failed build leaves no record', async () => {
+  const src = path.join(CACHE, 'run', 'src')
+  const times = () => {
+    const out = []
+    const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.isFile()) out.push(fs.statSync(p).mtimeMs) } }
+    walk(src)
+    return out
+  }
+  const at = []
+  const runOf = async (c, w = {}) => {
+    const r = await takeWith({ ...w, on: { build: () => { at.push(times()) } } }, ['--commit', c, '--shot', 'Home', '--out', freshOut()])
+    if (r.result.ok) removeScratchDir(r.result.dir)
+    return r
+  }
+  // c5 and c6 share a commit time and differ in App.swift.
+  assert.equal(ok(await runOf(repo.c[5])).sources_retimed, true)
+  const first = Math.max(...at[0])
+  assert.ok(first > SAME_SECS * 1000 + 1000, 'retimed to now, not the commit time')
+  assert.equal(ok(await runOf(repo.c[6])).sources_retimed, true)
+  for (const t of at[1]) assert.ok(t > first, 'every file of the second export is later than the first export')
+  // The same commit again: the build stays incremental.
+  assert.equal(ok(await runOf(repo.c[6])).sources_retimed, false)
+  for (const t of at[2]) assert.equal(Math.floor(t / 1000), SAME_SECS, 'the commit time is kept')
+  // A failed build leaves no record of a finished build: the next run retimes.
+  failed(await runOf(repo.c[6], { buildError: err('build_failed', { call: 'xcodebuild build', reason: 'compile' }) }), 'build_failed', 'compile')
+  assert.equal(ok(await runOf(repo.c[6])).sources_retimed, true)
+})
+
 // ---------- the shared Mac ----------
 
-await test('busy at the start: a CI run, a runner job, a foreign xcodebuild, memory pressure, or no answer; nothing is built or exported', async () => {
-  const cases = [
-    [{ ci: { in_progress: true, runs: [{ id: 77, status: 'queued' }] } }, 'ci_run'],
-    [{ ciError: Object.assign(new Error('x'), { code: 'gh_timeout' }) }, 'ci_unknown'],
-    [{ ci: null }, 'ci_unknown'],
-    [{ procs: [LAUNCHD, LISTENER, WORKER] }, 'runner_job'],
-    [{ procs: [LAUNCHD, proc(4100, '/Applications/Xcode 99.app/Contents/Developer/usr/bin/xcodebuild', 'xcodebuild test -scheme Other')] }, 'xcodebuild'],
-    [{ pressure: 2 }, 'memory_pressure'],
-    [{ pressure: 4 }, 'memory_pressure'],
-    [{ pressureError: Object.assign(new Error('x'), { code: 'probe_failed' }) }, 'pressure_unknown'],
-    [{ psError: Object.assign(new Error('x'), { code: 'probe_failed' }) }, 'processes_unknown'],
-  ]
-  for (const [w, reason] of cases) {
-    const r = await takeWith(w, shot(freshOut()))
-    const res = failed(r, 'busy', reason)
-    assert.equal(res.at, 'start')
-    assert.equal(res.retryable, true)
-    for (const fn of ['listRuntimes', 'create', 'build', 'boot', 'screenshot']) assert.ok(!has(r, fn), `${reason}: ${fn} did not run`)
+// Each point's check comes right after one call; the condition is set there.
+const POINTS = { start: 'listDevices', build: 'create', boot: 'bundleId', screenshot: 'launch' }
+const NEXT = { start: 'listRuntimes', build: 'build', boot: 'erase', screenshot: 'screenshot' }
+const REASONS = [
+  ['ci_run', w => { w.ci = { in_progress: true, runs: [{ id: 5, status: 'queued' }] }; w.jobs = { 5: [{ name: JOB, status: 'queued', conclusion: null }] } }, r => { assert.deepEqual(r.runs, [5]); assert.equal(r.job, JOB); assert.deepEqual(r.run_reasons, { 5: 'job_queued' }) }],
+  ['ci_unknown', w => { w.ciError = err('gh_auth') }, r => assert.equal(r.cause, 'gh_auth')],
+  ['ci_unknown', w => { w.ci = null }, r => assert.equal(r.cause, 'no_answer')],
+  ['runner_job', w => { if (!w.procs.includes(WORKER)) w.procs = [...w.procs, WORKER] }, r => assert.deepEqual(r.pids, [WORKER.pid])],
+  ['xcodebuild', w => { if (!w.procs.includes(XCB)) w.procs = [...w.procs, XCB] }, r => assert.deepEqual(r.pids, [XCB.pid])],
+  ['memory_pressure', w => { w.pressure = 4 }, r => assert.equal(r.level, 4)],
+  ['pressure_unknown', w => { w.pressureError = err('probe_failed') }, r => assert.equal(r.cause, 'probe_failed')],
+  ['processes_unknown', w => { w.psError = err('probe_failed') }, r => assert.equal(r.cause, 'probe_failed')],
+]
+
+await test('busy: every reason at every point stops there, runs nothing further, and leaves nothing', async () => {
+  for (const [at, after] of Object.entries(POINTS)) {
+    for (const [reason, set, extra] of REASONS) {
+      const r = await takeWith({ on: { [after]: set } }, shot(freshOut()))
+      const res = failed(r, 'busy', reason)
+      assert.equal(res.at, at, `${reason} at ${at}`)
+      extra(res)
+      assert.ok(!has(r, NEXT[at]), `${reason} at ${at}: ${NEXT[at]} did not run`)
+      assert.equal(res.retryable, true)
+      if (at !== 'start') assert.ok(res.udid && 'device_created' in res && 'devices_deleted' in res, 'the device is known')
+      assert.ok(res.swept, 'the sweep ran')
+    }
   }
   // An idle runner (Runner.Listener) is not busy.
-  ok(await takeWith({ procs: [LAUNCHD, LISTENER] }, shot(freshOut())))
+  removeScratchDir(ok(await takeWith({ procs: [LAUNCHD, LISTENER] }, shot(freshOut()))).dir)
+  // A busy at the build has the export's time; at the boot, the build's too.
+  let r = await takeWith({ on: { bundleId: w => { w.pressure = 4 } } }, shot(freshOut()))
+  assert.deepEqual(Object.keys(failed(r, 'busy', 'memory_pressure').timings).sort(), ['build', 'export'])
+  assert.equal(r.result.step, 'boot')
 })
 
-await test('busy before the build, before the boot and before the screenshot: it stops there, shuts the device down and deletes its work', async () => {
-  // A CI run starts once the device is made: the export is done, the build never starts.
-  let r = await takeWith({ on: { create: w => { w.ci = { in_progress: true, runs: [{ id: 5, status: 'in_progress' }] } } } }, shot(freshOut()))
-  assert.equal(failed(r, 'busy', 'ci_run').at, 'build')
+await test('busy rules: CI counts only a run whose iPhone job is not completed; memory pressure by point', async () => {
+  const runs = ids => ({ in_progress: true, runs: ids.map(id => ({ id, status: 'in_progress' })) })
+  // The iPhone job completed or skipped while another job runs: not busy.
+  let r = await takeWith({ ci: runs([5, 6]), jobs: { 5: [{ name: JOB, status: 'completed', conclusion: 'success' }, { name: 'web', status: 'in_progress' }], 6: [{ name: JOB, status: 'completed', conclusion: 'skipped' }] } }, shot(freshOut()))
+  removeScratchDir(ok(r).dir)
+  assert.deepEqual(r.calls.filter(c => c.fn === 'runJobs').slice(0, 2).map(c => c.args[0]), [5, 6])
+  assert.equal(r.calls.find(c => c.fn === 'runJobs').args[1].repo, SLUG)
+  // In progress, or not listed yet: busy.
+  r = await takeWith({ ci: runs([5]), jobs: { 5: [{ name: JOB, status: 'in_progress' }] } }, shot(freshOut()))
+  assert.deepEqual(failed(r, 'busy', 'ci_run').run_reasons, { 5: 'job_in_progress' })
+  r = await takeWith({ ci: runs([5]), jobs: { 5: [{ name: 'web', status: 'in_progress' }] } }, shot(freshOut()))
+  assert.deepEqual(failed(r, 'busy', 'ci_run').run_reasons, { 5: 'job_not_listed' })
+  // Eleven runs: busy without reading jobs.
+  r = await takeWith({ ci: runs([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) }, shot(freshOut()))
+  assert.equal(failed(r, 'busy', 'ci_run').runs.length, 11)
+  assert.ok(!has(r, 'runJobs'))
+  // Ten are read.
+  r = await takeWith({ ci: runs([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), jobs: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(id => [id, [{ name: JOB, status: 'completed' }]])) }, shot(freshOut()))
+  removeScratchDir(ok(r).dir)
+  // An error reading jobs: ci_unknown with its cause.
+  r = await takeWith({ ci: runs([5]), jobsError: err('gh_timeout') }, shot(freshOut()))
+  assert.equal(failed(r, 'busy', 'ci_unknown').cause, 'gh_timeout')
+  r = await takeWith({ ci: { in_progress: true, runs: [] } }, shot(freshOut()))
+  assert.equal(failed(r, 'busy', 'ci_unknown').cause, 'no_answer')
+  // Pressure 2: busy at the start and before the build.
+  for (const [after, at] of [['listDevices', 'start'], ['create', 'build']]) {
+    r = await takeWith({ on: { [after]: w => { w.pressure = 2 } } }, shot(freshOut()))
+    const res = failed(r, 'busy', 'memory_pressure')
+    assert.equal(res.at, at)
+    assert.equal(res.level, 2)
+  }
+  // Before the screenshot, 2 goes on.
+  r = await takeWith({ on: { launch: w => { w.pressure = 2 } } }, shot(freshOut()))
+  let res = ok(r)
+  assert.equal(res.pressure.screenshot, 2)
+  removeScratchDir(res.dir)
+  // Before the boot, 2 is waited out while it lasts.
+  const wait = { ...FAST, pressureWaitMs: 2000, pressurePollMs: 5 }
+  r = await takeWith({ on: { bundleId: w => { w.pressureSeq = [2, 2, 1] } } }, shot(freshOut()), { limits: wait })
+  res = ok(r)
+  assert.equal(res.pressure.boot, 1)
+  assert.ok(r.calls.filter(c => c.fn === 'pressure').length >= 5)
+  removeScratchDir(res.dir)
+  r = await takeWith({ on: { bundleId: w => { w.pressure = 2 } } }, shot(freshOut()), { limits: { ...FAST, pressureWaitMs: 40, pressurePollMs: 5 } })
+  res = failed(r, 'busy', 'memory_pressure')
+  assert.equal(res.at, 'boot')
+  assert.ok(r.calls.filter(c => c.fn === 'pressure').length >= 4, 'read again while waiting')
+  // A 4 during the wait is busy at once.
+  r = await takeWith({ on: { bundleId: w => { w.pressureSeq = [2, 4, 1] } } }, shot(freshOut()), { limits: wait })
+  assert.equal(failed(r, 'busy', 'memory_pressure').level, 4)
+  // Low disk before the build.
+  r = await takeWith({}, shot(freshOut()), { limits: { ...FAST, minFreeBytes: Number.MAX_SAFE_INTEGER } })
+  res = failed(r, 'busy', 'disk_low')
+  assert.equal(res.at, 'build')
+  assert.equal(typeof res.free_gb, 'number')
   assert.ok(!has(r, 'build'))
-  // Pressure rises during the build: no boot, no install.
-  r = await takeWith({ on: { build: w => { w.pressure = 4 } } }, shot(freshOut()))
-  assert.equal(failed(r, 'busy', 'memory_pressure').at, 'boot')
-  assert.ok(!has(r, 'erase') && !has(r, 'boot') && !has(r, 'install'))
-  // A runner job starts after the launch: no screenshot, and the booted device is shut down.
-  r = await takeWith({ on: { launch: w => { w.procs = [...w.procs, WORKER] } } }, shot(freshOut()))
-  assert.equal(failed(r, 'busy', 'runner_job').at, 'screenshot')
-  assert.ok(!has(r, 'screenshot'))
-  assert.ok(lastIdx(r, 'shutdown') > idx(r, 'launch'), 'the device was shut down after the stop')
-  assert.equal(r.world.devices[0].state, 'Shutdown')
-  // A foreign xcodebuild appears after the launch: the same.
-  r = await takeWith({ on: { launch: w => { w.procs = [...w.procs, proc(4200, '/usr/bin/xcodebuild')] } } }, shot(freshOut()))
-  assert.equal(failed(r, 'busy', 'xcodebuild').at, 'screenshot')
-  assert.equal(r.world.devices[0].state, 'Shutdown')
 })
 
-await test('one run at a time: a live lock answers busy and is left alone; a dead run\'s lock is taken over', async () => {
+await test('one run at a time: a live lock is left alone, whatever its age; a lock whose holder is gone is taken over', async () => {
   fs.mkdirSync(ROOT, { recursive: true })
-  const lock = path.join(ROOT, 'run.lock')
-  const mine = JSON.stringify({ pid: process.pid, started: new Date().toISOString(), token: 'made-up' })
-  fs.writeFileSync(lock, mine)
+  const me = `start-${process.pid}`
+  const write = j => fs.writeFileSync(LOCKFILE, typeof j === 'string' ? j : JSON.stringify(j))
+  // Live pid, two hours old, same start time: another run.
+  const live = JSON.stringify({ pid: process.pid, start: me, started: new Date(Date.now() - 2 * 3600_000).toISOString(), token: 'made-up' })
+  write(live)
   let r = await takeWith({}, shot(freshOut()))
   assert.match(failed(r, 'busy', 'another_run').message, new RegExp(`another run \\(pid ${process.pid}\\) holds`))
-  assert.equal(fs.readFileSync(lock, 'utf8'), mine, 'another run\'s lock is not touched')
-  assert.ok(!has(r, 'build') && !has(r, 'listDevices'))
-  // Older than the overall limit plus an hour: stale even with a live pid.
-  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, started: new Date(Date.now() - 3 * 3600_000).toISOString() }))
-  r = await takeWith({}, shot(freshOut()))
-  removeScratchDir(ok(r).dir)
-  fs.writeFileSync(lock, JSON.stringify({ pid: deadPid, started: new Date().toISOString() }))
-  r = await takeWith({}, shot(freshOut()))
-  removeScratchDir(ok(r).dir)
+  assert.equal(readMaybe(LOCKFILE), live, 'another run\'s lock is not touched')
+  assert.ok(!has(r, 'listDevices') && !has(r, 'processes'), 'nothing swept')
+  // Its start time cannot be read: live.
+  r = await takeWith({ starts: { [process.pid]: null } }, shot(freshOut()))
+  failed(r, 'busy', 'another_run')
+  // A pid of another user (EPERM) is alive.
+  write({ pid: 1, start: 'start-1' })
+  failed(await takeWith({}, shot(freshOut())), 'busy', 'another_run')
+  // Live pid with another start time (the pid was reused), a dead pid: taken over.
+  // (The dead pid's start time matches what the stub reports: only its death makes it stale.)
+  for (const j of [{ pid: process.pid, start: 'an earlier boot' }, { pid: deadPid, start: `start-${deadPid}` }]) {
+    write(j)
+    removeScratchDir(ok(await takeWith({}, shot(freshOut()))).dir)
+  }
+  // A half-written lock: stale after a minute by its file time, live before.
+  write('{"pi')
+  failed(await takeWith({}, shot(freshOut())), 'busy', 'another_run')
+  const old = new Date(Date.now() - 120_000)
+  fs.utimesSync(LOCKFILE, old, old)
+  removeScratchDir(ok(await takeWith({}, shot(freshOut()))).dir)
   // Directly: the second taker is busy until the first releases.
-  const first = takeRunLock(ROOT, 60_000)
-  throwsCode(() => takeRunLock(ROOT, 60_000), 'busy', new RegExp(`\\(pid ${process.pid}\\)`))
+  const startOf = pid => `start-${pid}`
+  const first = takeRunLock(ROOT, { startOf })
+  throwsCode(() => takeRunLock(ROOT, { startOf }), 'busy', new RegExp(`\\(pid ${process.pid}\\)`))
   first.release()
-  takeRunLock(ROOT, 60_000).release()
+  // The takeover removes only the lock it judged stale: one swapped in meanwhile is read again.
+  write({ pid: deadPid, start: 'x' })
+  const tries = []
+  const taken = takeRunLock(ROOT, { startOf, beforeTakeover: n => { tries.push(n); if (n === 0) write({ pid: deadPid, start: 'y', token: 'swapped in' }) } })
+  assert.deepEqual(tries, [0, 1])
+  taken.release()
 })
 
-await test('at start it sweeps what a dead run left: its work folder, its app, a booted device, and its own orphan build only', async () => {
+await test('at start it sweeps what a dead run left: its work folder, its app, a booted device, and its own orphan build with its group only', async () => {
   fs.mkdirSync(path.join(CACHE, 'run', 'src'), { recursive: true })
   fs.mkdirSync(path.join(PRODUCTS, 'Old.app'), { recursive: true })
   const booted = device({ state: 'Booted' })
@@ -613,76 +856,170 @@ await test('at start it sweeps what a dead run left: its work folder, its app, a
     started.add(c.pid)
     return c.pid
   }
-  const orphan = spawnNamed()
+  // The orphan has a child in its group, which must go with it.
+  const kidFile = path.join(T, 'orphan-kid')
+  const orphanProc = spawn(process.execPath, ['-e', `const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); require('fs').writeFileSync(${JSON.stringify(kidFile)}, String(c.pid)); setInterval(() => {}, 1000)`], { detached: true, stdio: 'ignore' })
+  const orphan = orphanProc.pid
+  started.add(orphan)
+  for (let t = 0; t < 5000 && !fs.existsSync(kidFile); t += 25) await sleep(25)
+  const kid = Number(fs.readFileSync(kidFile, 'utf8'))
+  started.add(kid)
   const foreign = spawnNamed()
+  const near = spawnNamed()
   const xcb = '/Applications/Xcode 99.app/Contents/Developer/usr/bin/xcodebuild'
   const procs = [LAUNCHD,
     { pid: orphan, pgid: orphan, name: xcb, command: `xcodebuild build -derivedDataPath ${CACHE}/DerivedData -scheme DemoApp`, real: true },
-    { pid: foreign, pgid: foreign, name: xcb, command: `xcodebuild build -derivedDataPath ${T}/elsewhere/DerivedData`, real: true }]
+    { pid: foreign, pgid: foreign, name: xcb, command: `xcodebuild build -derivedDataPath ${T}/elsewhere/DerivedData`, real: true },
+    { pid: near, pgid: near, name: xcb, command: `xcodebuild build -derivedDataPath ${ROOT}-other/DerivedData`, real: true }]
   fs.writeFileSync(path.join(CACHE, 'run', 'src', 'left.txt'), 'x')
   let workAtCheck = null
-  let r = await takeWith({ devices: [booted], procs, on: { pressure: () => { workAtCheck ??= fs.existsSync(path.join(CACHE, 'run')) } } }, shot(freshOut()))
+  const r = await takeWith({ devices: [booted], procs, on: { pressure: () => { workAtCheck ??= fs.existsSync(path.join(CACHE, 'run')) } } }, shot(freshOut()))
   assert.equal(workAtCheck, false, 'the dead run\'s work folder is gone before the first busy check')
-  // The orphan is killed; the foreign build is not, and makes the run busy.
+  // The orphan and its child are killed; builds elsewhere are not, and make the run busy.
   assert.ok(await waitDead(orphan), 'the orphan build was killed')
-  assert.ok(alive(foreign), 'an xcodebuild building elsewhere is not touched')
+  assert.ok(await waitDead(kid), 'the orphan\'s child was killed with its group')
+  assert.ok(alive(foreign) && alive(near), 'an xcodebuild building elsewhere is not touched')
   const res = failed(r, 'busy', 'xcodebuild')
-  assert.deepEqual(res.pids, [foreign])
-  assert.ok(!fs.existsSync(path.join(PRODUCTS, 'Old.app')))
+  assert.deepEqual(res.pids, [foreign, near])
+  assert.deepEqual(res.swept.builds, [orphan])
+  assert.deepEqual(res.swept.work, ['example-owner__demo-app'])
+  assert.deepEqual(res.swept.apps, ['Old.app'])
+  assert.deepEqual(res.swept.devices, [booted.udid])
   assert.equal(r.world.devices[0].state, 'Shutdown', 'the leftover booted device was shut down')
   assert.ok(idx(r, 'shutdown') < idx(r, 'pressure'))
   process.kill(foreign, 'SIGKILL')
-  // With the foreign build gone, the run passes and reports what it swept.
-  fs.mkdirSync(path.join(CACHE, 'run', 'src'), { recursive: true })
-  r = await takeWith({}, shot(freshOut()))
-  const done = ok(r)
-  assert.deepEqual(done.swept.work, ['example-owner__demo-app'])
-  removeScratchDir(done.dir)
+  process.kill(near, 'SIGKILL')
 })
 
-// ---------- the build and the picture ----------
+// ---------- the build, the device and the picture ----------
 
-await test('the built app: exactly one .app; an earlier one is cleared before the build; a bad bundle id is refused', async () => {
+await test('the built app: exactly one plain .app with an Info.plist; an earlier one is cleared before the build; a bad bundle id is refused', async () => {
   fs.mkdirSync(path.join(PRODUCTS, 'Renamed.app'), { recursive: true })
   removeScratchDir(ok(await takeWith({}, shot(freshOut()))).dir)
   // One that appears after the sweep, while the device is set up, is still cleared first.
   removeScratchDir(ok(await takeWith({ on: { listDeviceTypes: () => fs.mkdirSync(path.join(PRODUCTS, 'Stray.app'), { recursive: true }) } }, shot(freshOut()))).dir)
-  let r = await takeWith({ appNames: [] }, shot(freshOut()))
-  failed(r, 'app_missing')
-  r = await takeWith({ appNames: ['DemoApp.app', 'DemoWatch.app'] }, shot(freshOut()))
-  failed(r, 'app_ambiguous')
-  assert.ok(!has(r, 'install'))
-  r = await takeWith({ bundleId: 'com.example.demo;touch x' }, shot(freshOut()))
-  failed(r, 'bad_bundle_id')
-  assert.ok(!has(r, 'install'))
+  for (const [w, code] of [[{ appNames: [] }, 'app_missing'], [{ appNames: ['DemoApp.app', 'DemoWatch.app'] }, 'app_ambiguous'], [{ appLink: true }, 'app_ambiguous'], [{ noPlist: true }, 'app_unreadable'], [{ bundleId: 'com.example.demo;touch x' }, 'bad_bundle_id']]) {
+    const r = await takeWith(w, shot(freshOut()))
+    assert.equal(failed(r, code).step, 'build')
+    assert.ok(!has(r, 'install'))
+  }
 })
 
-await test('a failed build deletes the work, keeps the cache, and is retryable only for package resolution', async () => {
-  const err = reason => Object.assign(new Error('build_failed: made-up'), { code: 'build_failed', extra: { call: 'xcodebuild build', reason } })
-  let r = await takeWith({ buildError: err('compile') }, shot(freshOut()))
-  failed(r, 'build_failed', 'compile')
+await test('a failed build: reasons, retry labels, cache resets; the work goes, the cache stays', async () => {
+  const be = (reason, more = {}) => err('build_failed', { call: 'xcodebuild build', reason, ...more })
+  const seed = () => { for (const d of ['SourcePackages', 'DerivedData']) fs.mkdirSync(path.join(CACHE, d, 'kept'), { recursive: true }) }
+  seed()
+  let r = await takeWith({ buildError: be('compile') }, shot(freshOut()))
+  assert.equal(failed(r, 'build_failed', 'compile').retryable, false)
   assert.ok(!has(r, 'boot'))
-  assert.ok(fs.existsSync(CACHE))
-  r = await takeWith({ buildError: err('packages') }, shot(freshOut()))
-  assert.equal(failed(r, 'build_failed', 'packages').retryable, true)
-  assert.equal(isRetryable('build_failed', 'compile'), false)
-  r = await takeWith({ buildError: Object.assign(new Error('timeout: made-up'), { code: 'timeout', extra: { call: 'xcodebuild build', reason: 'step' } }) }, shot(freshOut()))
+  assert.ok(!('cache_reset' in r.result))
+  assert.ok(fs.existsSync(path.join(CACHE, 'SourcePackages', 'kept')) && fs.existsSync(path.join(CACHE, 'DerivedData', 'kept')))
+  assert.equal(failed(await takeWith({ buildError: be('pins') }, shot(freshOut())), 'build_failed', 'pins').retryable, false)
+  r = await takeWith({ buildError: be('packages') }, shot(freshOut()))
+  assert.deepEqual(failed(r, 'build_failed', 'packages').cache_reset, ['SourcePackages'])
+  assert.ok(!fs.existsSync(path.join(CACHE, 'SourcePackages')) && fs.existsSync(path.join(CACHE, 'DerivedData', 'kept')))
+  seed()
+  r = await takeWith({ buildError: be('infra', { stale_modules: true }) }, shot(freshOut()))
+  const res = failed(r, 'build_failed', 'infra')
+  assert.deepEqual(res.cache_reset, ['DerivedData'])
+  assert.ok(!('stale_modules' in res))
+  assert.ok(!fs.existsSync(path.join(CACHE, 'DerivedData')) && fs.existsSync(path.join(CACHE, 'SourcePackages', 'kept')))
+  r = await takeWith({ buildError: be('infra') }, shot(freshOut()))
+  assert.ok(!('cache_reset' in failed(r, 'build_failed', 'infra')))
+  r = await takeWith({ buildError: err('timeout', { call: 'xcodebuild build', reason: 'step' }) }, shot(freshOut()))
   assert.equal(failed(r, 'timeout', 'step').call, 'xcodebuild build')
+  assert.ok(fs.existsSync(CACHE))
 })
 
-await test('the screenshot waits until two in a row match; one that never settles, or is too large, is refused', async () => {
-  let r = await takeWith({ shots: [A, B, C, C] }, shot(freshOut()))
-  const res = ok(r)
-  assert.equal(res.shots_taken, 4)
+await test('every code and reason the header lists has the retry label it says', async () => {
+  const rows = [
+    ['busy', undefined, true], ['timeout', 'step', true], ['timeout', 'overall', true], ['interrupted', undefined, true], ['disk_full', undefined, true],
+    ['io_error', 'transient', true], ['io_error', undefined, false], ['device_failed', undefined, true], ['device_failed', 'device_gone', true],
+    ['boot_failed', undefined, true], ['install_failed', undefined, true], ['launch_failed', undefined, true], ['screenshot_failed', undefined, true],
+    ['app_not_running', undefined, true], ['not_settled', undefined, true],
+    ['build_failed', 'infra', true], ['build_failed', 'packages', true], ['build_failed', 'pins', false], ['build_failed', 'compile', false],
+    ...['bad_arg', 'bad_name', 'device_refused', 'launch_refused', 'release_refused', 'config_symlink', 'not_on_default_branch', 'name_taken', 'pair_mismatch',
+      'cache_refused', 'runtime_missing', 'device_type_missing', 'project_missing', 'app_missing', 'app_ambiguous', 'app_unreadable', 'bad_bundle_id',
+      'file_too_large', 'no_xcode', 'error', 'not_github', 'bad_config', 'no_default_branch', 'cannot_open', 'bad_commit', 'export_failed', 'not_repo_root',
+      'symlink_refused', 'fixture_missing', 'bad_fixture', 'not_png', 'probe_failed'].map(c => [c, undefined, false]),
+  ]
+  for (const [code, reason, want] of rows) assert.equal(isRetryable(code, reason), want, `${code} ${reason ?? ''}`)
+  // Each code from the stub, with its label and step.
+  const cases = [
+    [{ fail: { erase: err('device_failed', { call: 'simctl erase' }) } }, 'device_failed', 'boot'],
+    [{ fail: { boot: err('boot_failed', { call: 'simctl boot' }) } }, 'boot_failed', 'boot'],
+    [{ fail: { install: err('install_failed', { call: 'simctl install' }) } }, 'install_failed', 'install'],
+    [{ fail: { launch: err('launch_failed', { call: 'simctl launch' }) } }, 'launch_failed', 'launch'],
+    [{ fail: { screenshot: err('screenshot_failed', { call: 'simctl io' }) } }, 'screenshot_failed', 'settle'],
+    [{ buildError: err('ENOSPC') }, 'disk_full', 'build'],
+    [{ buildError: err('EBUSY') }, 'io_error', 'build'],
+    [{ buildError: err('EACCES') }, 'io_error', 'build'],
+    [{ buildError: err('ERR_INVALID_ARG_TYPE') }, 'error', 'build'],
+    [{ buildError: new Error('made-up') }, 'error', 'build'],
+  ]
+  for (const [w, code, step] of cases) {
+    const r = await takeWith(w, shot(freshOut()))
+    assert.equal(failed(r, code).step, step, code)
+  }
+  const r = await takeWith({ buildError: err('ERR_INVALID_ARG_TYPE') }, shot(freshOut()))
+  assert.match(r.result.message, /ERR_INVALID_ARG_TYPE/)
+  assert.equal((await takeWith({ buildError: err('EBUSY') }, shot(freshOut()))).result.reason, 'transient')
+})
+
+await test('the device heals: one that will not erase or boot is deleted; one deleted from outside is retryable; a timeout keeps it', async () => {
+  for (const fail of [{ erase: err('device_failed', { call: 'simctl erase' }) }, { boot: err('boot_failed', { call: 'simctl boot' }) }]) {
+    const r = await takeWith({ fail }, shot(freshOut()))
+    const res = failed(r, Object.values(fail)[0].code)
+    assert.deepEqual(res.devices_deleted, [res.udid])
+    assert.equal(r.world.devices.length, 0)
+  }
+  // A timeout during the boot is not a broken device.
+  let r = await takeWith({ fail: { boot: err('timeout', { call: 'simctl bootstatus', reason: 'step' }) } }, shot(freshOut()))
+  assert.deepEqual(failed(r, 'timeout').devices_deleted, [])
+  // Deleted by something else mid-run: device_gone, retryable, no clean-up note.
+  r = await takeWith({ on: { build: w => { w.devices = [] } } }, shot(freshOut()))
+  const res = failed(r, 'device_failed', 'device_gone')
+  assert.equal(res.step, 'boot')
+  assert.ok(!('cleanup' in res) && !('device_left_booted' in res))
+})
+
+await test('the capture: three in a row the same, up to the last allowed; one too large is refused before it is read', async () => {
+  // A launch screen held for two captures is not the app.
+  let r = await takeWith({ shots: [B, B, C, C, C] }, shot(freshOut()))
+  let res = ok(r)
+  assert.equal(res.captures_taken, 5)
   assert.equal(readRun(res.dir).pictures[0].pixels_sha256, pixels(C))
   assert.ok(idx(r, 'statusBar') < idx(r, 'screenshot'), 'the status bar is fixed first')
   removeScratchDir(res.dir)
-  r = await takeWith({ shots: [A, B, A, B, A, B, A] }, shot(freshOut()))
-  assert.equal(failed(r, 'not_settled').shots, 6)
-  assert.equal(r.world.devices[0].state, 'Shutdown')
+  // Settled on the last allowed capture (6), and one short of it.
+  res = ok(await takeWith({ shots: [A, B, A, C, C, C] }, shot(freshOut())))
+  assert.equal(res.captures_taken, 6)
+  removeScratchDir(res.dir)
+  r = await takeWith({ shots: [A, B, A, B, C, C, C] }, shot(freshOut()))
+  assert.equal(failed(r, 'not_settled').captures_taken, 6)
+  assert.equal(r.result.step, 'settle')
   r = await takeWith({ shots: [png('big', MAX_BYTES + 1)] }, shot(freshOut()))
   assert.match(failed(r, 'file_too_large').message, /the screenshot is \d+ bytes/, 'refused by size before it is read')
-  assert.equal(r.world.devices[0].state, 'Shutdown')
+})
+
+await test('the app must still be running on this device after the capture, else nothing is recorded', async () => {
+  for (const w of [{ on: { screenshot: x => { x.appGone = true } } }, { appElsewhere: true }, { on: { screenshot: x => { x.psError = err('probe_failed') } } }]) {
+    const out = freshOut()
+    const r = await takeWith(w, ['--commit', repo.c[4], '--shot', 'Home', '--out', out])
+    failed(r, 'app_not_running')
+    assert.equal(r.result.step, 'settle')
+    assert.throws(() => readRun(out), e => e.code === 'no_marker', 'nothing recorded')
+  }
+})
+
+await test('the picture is recorded before the shutdown: a shutdown that fails keeps it and says the device was left booted', async () => {
+  const out = freshOut()
+  const r = await takeWith({ on: { screenshot: w => { w.fail.shutdown = err('device_failed', { call: 'simctl shutdown' }) } } }, ['--commit', repo.c[4], '--shot', 'Home', '--out', out], { booted: true })
+  const res = ok(r)
+  assert.equal(res.device_left_booted, true)
+  assert.match(res.cleanup[0], /not shut down: device_failed/)
+  assert.equal(readRun(out).pictures.length, 1)
+  removeScratchDir(out)
 })
 
 await test('a reused --out: another tool\'s picture or another commit\'s of the same name is refused before any build', async () => {
@@ -692,8 +1029,6 @@ await test('a reused --out: another tool\'s picture or another commit\'s of the 
   failed(r, 'name_taken')
   assert.deepEqual(r.calls, [])
   removeScratchDir(out)
-  const out2 = freshOut()
-  removeScratchDir(ok(await takeWith({}, ['--commit', repo.c[4], '--shot', 'Home', '--out', out2])).dir)
   const out3 = freshOut()
   ok(await takeWith({}, ['--commit', repo.c[4], '--shot', 'Home', '--out', out3]))
   r = await takeWith({}, ['--commit', repo.c[0], '--shot', 'Home', '--out', out3])
@@ -702,29 +1037,48 @@ await test('a reused --out: another tool\'s picture or another commit\'s of the 
   removeScratchDir(ok(await takeWith({}, ['--commit', repo.c[4], '--shot', 'Home', '--out', out3])).dir)
 })
 
+await test('the stub honours the overall limit', async () => {
+  const r = await takeWith({}, shot(freshOut()), { limits: { ...FAST, totalMs: 1 } })
+  await sleep(5)
+  assert.equal(failed(r, 'timeout', 'overall').step, 'start')
+})
+
 // ---------- the cache folder ----------
 
-await test('the cache folder: under ~/Library/Caches, no symlink on the way, outside git and cloud storage', async () => {
+await test('the cache folder: under ~/Library/Caches, no symlink, file or other user\'s folder on the way, outside git and cloud storage', async () => {
   const home = (name, setup) => { const h = mk(`homes-${name}`); setup?.(h); return h }
-  const okHome = home('ok', h => fs.mkdirSync(path.join(h, 'Library', 'Caches'), { recursive: true }))
+  const caches = h => fs.mkdirSync(path.join(h, 'Library', 'Caches'), { recursive: true })
+  const okHome = home('ok', caches)
   const real = openCache(okHome, 'example-owner__demo-app')
   assert.equal(real, path.join(okHome, 'Library', 'Caches', 'phone-sim-before', 'example-owner__demo-app'))
   assert.equal(fs.statSync(real).mode & 0o777, 0o700)
-  const linked = home('linked', h => { fs.mkdirSync(path.join(h, 'Library', 'Caches'), { recursive: true }); fs.symlinkSync(mk('elsewhere-a'), path.join(h, 'Library', 'Caches', 'phone-sim-before')) })
+  const linked = home('linked', h => { caches(h); fs.symlinkSync(mk('elsewhere-a'), path.join(h, 'Library', 'Caches', 'phone-sim-before')) })
   throwsCode(() => openCache(linked), 'cache_refused', /is a symlink/)
   const moved = home('moved', h => { fs.mkdirSync(path.join(h, 'Library'), { recursive: true }); fs.symlinkSync(mk('elsewhere-c'), path.join(h, 'Library', 'Caches')) })
   throwsCode(() => openCache(moved), 'cache_refused', /leads somewhere else/)
   const cloud = home('cloud', h => { fs.mkdirSync(path.join(h, 'Library', 'CloudStorage', 'Drive'), { recursive: true }); fs.symlinkSync(path.join(h, 'Library', 'CloudStorage', 'Drive'), path.join(h, 'Library', 'Caches')) })
-  throwsCode(() => openCache(cloud), 'cache_refused')
-  // A home folder that itself lives in cloud storage.
-  const cloudHome = home('cloudhome/Library/CloudStorage/Drive/u', h => fs.mkdirSync(path.join(h, 'Library', 'Caches'), { recursive: true }))
-  throwsCode(() => openCache(cloudHome), 'cache_refused', /under cloud storage/)
+  throwsCode(() => openCache(cloud), 'cache_refused', /leads somewhere else/)
+  // A home folder that itself lives in cloud storage or iCloud.
+  throwsCode(() => openCache(home('cloudhome/Library/CloudStorage/Drive/u', caches)), 'cache_refused', /under cloud storage/)
+  throwsCode(() => openCache(home('icloudhome/Library/Mobile Documents/com~apple~CloudDocs/u', caches)), 'cache_refused', /under cloud storage/)
   const sub = home('sub', h => { fs.mkdirSync(path.join(h, 'Library', 'Caches', 'phone-sim-before'), { recursive: true }); fs.symlinkSync(mk('elsewhere-b'), path.join(h, 'Library', 'Caches', 'phone-sim-before', 'example-owner__demo-app')) })
   throwsCode(() => openCache(sub, 'example-owner__demo-app'), 'cache_refused', /is a symlink/)
-  const inGit = home('git', h => { fs.mkdirSync(path.join(h, 'Library', 'Caches'), { recursive: true }); git(h, ['init', '-q']) })
-  throwsCode(() => openCache(inGit), 'cache_refused')
-  throwsCode(() => openCache(home('none')), 'cache_refused')
-  throwsCode(() => openCache('relative/home'), 'cache_refused')
+  const file = home('file', h => { caches(h); fs.writeFileSync(path.join(h, 'Library', 'Caches', 'phone-sim-before'), 'x') })
+  throwsCode(() => openCache(file), 'cache_refused', /is not a folder/)
+  throwsCode(() => openCache(okHome, undefined, { uid: 999_999 }), 'cache_refused', /belongs to another user/)
+  const inGit = home('git', h => { caches(h); git(h, ['init', '-q']) })
+  throwsCode(() => openCache(inGit), 'cache_refused', /inside the git work tree/)
+  throwsCode(() => openCache(home('none')), 'cache_refused', /does not exist/)
+  throwsCode(() => openCache('relative/home'), 'cache_refused', /not an absolute path/)
+  // Two first runs at once: the folder made by the other one in between is fine.
+  const race = home('race', caches)
+  const mkdir = fs.mkdirSync
+  fs.mkdirSync = (p, o) => { mkdir(p, o); return mkdir(p, o) }
+  try {
+    assert.equal(openCache(race), path.join(race, 'Library', 'Caches', 'phone-sim-before'))
+  } finally {
+    fs.mkdirSync = mkdir
+  }
   // Through the command: refused before anything is built.
   const r = await takeWith({}, shot(freshOut()), { env: { ...ENV, HOME: linked } })
   failed(r, 'cache_refused')
@@ -739,6 +1093,8 @@ await test('the cache folder: under ~/Library/Caches, no symlink on the way, out
 const FAKE = mk('fakebin')
 const STATE = path.join(FAKE, 'state.json')
 const LOG = path.join(FAKE, 'calls.jsonl')
+const PS_COMM = path.join(FAKE, 'ps-comm')
+const PS_COMMAND = path.join(FAKE, 'ps-command')
 const prelude = bin => `#!/usr/bin/env node
 const fs = require('node:fs')
 const path = require('node:path')
@@ -752,7 +1108,7 @@ const save = () => fs.writeFileSync(S, JSON.stringify(st))
 const die = (code, msg) => { process.stderr.write(msg + '\\n'); process.exit(code) }
 const out = s => process.stdout.write(typeof s === 'string' ? s : JSON.stringify(s))
 const hang = () => {
-  process.on('SIGTERM', () => {})
+  process.on('SIGTERM', () => log({ term: process.pid }))
   const c = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { stdio: 'ignore' })
   log({ child: c.pid, of: process.pid })
   setInterval(() => {}, 1000)
@@ -765,6 +1121,7 @@ const all = () => Object.values(st.devices).flat()
 const dev = u => all().find(x => x.udid === u) || die(148, 'Invalid device: ' + u)
 const want = (n, msg) => { if (rest.length !== n) die(64, 'usage: ' + msg) }
 const booted = d => { if (d.state !== 'Booted') die(149, 'Unable to do that in current state: ' + d.state) }
+const BAR = new Set(['--time', '--dataNetwork', '--wifiMode', '--wifiBars', '--cellularMode', '--cellularBars', '--operatorName', '--batteryState', '--batteryLevel'])
 if (st.hang === sub) hang()
 else if (st.garbage && sub === 'list') out('not json')
 else switch (sub) {
@@ -800,11 +1157,22 @@ else switch (sub) {
   }
   case 'launch': {
     if (rest.length < 2) die(64, 'usage: launch <udid> <bundle> [args]')
+    if (!/^[A-Za-z0-9.-]+$/.test(rest[1]) || rest.slice(2).some(a => !/^[A-Za-z0-9._:=+-]+$/.test(a))) die(64, 'fake launch: unexpected arguments')
     const d = dev(rest[0]); booted(d)
     if (!(d.installed || []).includes(rest[1])) die(4, 'The app is not installed: ' + rest[1])
-    d.launched = rest.slice(2); save(); out(rest[1] + ': 4242\\n'); break
+    d.launched = rest.slice(2); save()
+    // The app now runs, as a process of this device.
+    const exe = '/Users/demo/Library/Developer/CoreSimulator/Devices/' + d.udid + '/data/Containers/Bundle/Application/0A/DemoApp.app/DemoApp'
+    fs.appendFileSync(${JSON.stringify(PS_COMM)}, '  4242  4242 ' + exe + '\\n')
+    fs.appendFileSync(${JSON.stringify(PS_COMMAND)}, '  4242 ' + exe + '\\n')
+    out(st.launchNoPid ? 'launched\\n' : rest[1] + ': 4242\\n'); break
   }
-  case 'status_bar': { if (rest[1] !== 'override') die(64, 'usage'); const d = dev(rest[0]); booted(d); d.statusBar = rest.slice(2); save(); break }
+  case 'status_bar': {
+    if (rest[1] !== 'override') die(64, 'usage')
+    const pairs = rest.slice(2)
+    if (pairs.length % 2 || pairs.some((a, i) => i % 2 === 0 && !BAR.has(a))) die(64, 'fake status_bar: unexpected arguments')
+    const d = dev(rest[0]); booted(d); d.statusBar = pairs; save(); break
+  }
   case 'io': {
     want(4, 'io <udid> screenshot --type=png <file>')
     if (rest[1] !== 'screenshot' || rest[2] !== '--type=png') die(64, 'usage')
@@ -815,18 +1183,28 @@ else switch (sub) {
 }
 `, { mode: 0o755 })
 fs.writeFileSync(path.join(FAKE, 'xcodebuild'), `${prelude('xcodebuild')}
+// The arguments are checked first, in every mode.
+if (argv[0] !== 'build') die(64, 'fake xcodebuild: only build')
+const takes = new Set(['-project', '-workspace', '-scheme', '-configuration', '-destination', '-derivedDataPath', '-clonedSourcePackagesDirPath'])
+const SETTINGS = new Set(['CODE_SIGNING_ALLOWED', 'CODE_SIGN_IDENTITY', 'COMPILER_INDEX_STORE_ENABLE'])
+const o = {}
+for (let i = 1; i < argv.length; i++) {
+  if (takes.has(argv[i])) o[argv[i]] = argv[++i]
+  else if (argv[i] === '-onlyUsePackageVersionsFromResolvedFile') o.pinned = true
+  else if (!SETTINGS.has(argv[i].split('=')[0]) || !argv[i].includes('=')) die(64, 'fake xcodebuild: unknown argument ' + argv[i])
+}
+const fails = {
+  fail: [65, 'error: made-up compile failure in App.swift'],
+  'fail-packages': [74, 'xcodebuild: error: Could not resolve package dependencies: made-up'],
+  'fail-pins': [74, 'xcodebuild: error: an out-of-date resolved file was detected at made-up'],
+  'fail-infra': [65, 'error: made-up module file has been modified since the module file was built'],
+  'fail-disk': [65, 'error: write: No space left on device'],
+  'fail-url': [74, 'error: failed to clone https://made-up-user:fake-pass-for-tests@git.example.invalid/demo.git'],
+}
 if (st.xcodebuild === 'hang') hang()
-else if (st.xcodebuild === 'fail') die(65, 'error: made-up compile failure in App.swift')
-else if (st.xcodebuild === 'fail-packages') die(74, 'xcodebuild: error: Could not resolve package dependencies: made-up')
+else if (st.xcodebuild === 'signal') process.kill(process.pid, 'SIGKILL')
+else if (fails[st.xcodebuild]) die(...fails[st.xcodebuild])
 else {
-  if (argv[0] !== 'build') die(64, 'fake xcodebuild: only build')
-  const takes = new Set(['-project', '-workspace', '-scheme', '-configuration', '-destination', '-derivedDataPath', '-clonedSourcePackagesDirPath'])
-  const o = {}
-  for (let i = 1; i < argv.length; i++) {
-    if (takes.has(argv[i])) o[argv[i]] = argv[++i]
-    else if (argv[i] === '-onlyUsePackageVersionsFromResolvedFile') o.pinned = true
-    else if (!/^[A-Z_]+=/.test(argv[i])) die(64, 'fake xcodebuild: unknown argument ' + argv[i])
-  }
   const app = path.join(o['-derivedDataPath'], 'Build', 'Products', 'Debug-iphonesimulator', st.appName || 'DemoApp.app')
   fs.mkdirSync(app, { recursive: true })
   fs.writeFileSync(path.join(app, 'Info.plist'), JSON.stringify({ CFBundleIdentifier: st.bundleId }))
@@ -851,8 +1229,9 @@ const shLog = `log() {
 `
 const shFake = (name, body) => fs.writeFileSync(path.join(FAKE, name), `#!/bin/sh\n${shLog}log ${name} "$@"\n${body}\n`, { mode: 0o755 })
 shFake('ps', `case "$*" in
-  "-A -ww -o pid= -o pgid= -o comm=") cat ${JSON.stringify(path.join(FAKE, 'ps-comm'))} ;;
-  "-A -ww -o pid= -o command=") cat ${JSON.stringify(path.join(FAKE, 'ps-command'))} ;;
+  "-A -ww -o pid= -o pgid= -o comm=") cat ${JSON.stringify(PS_COMM)} ;;
+  "-A -ww -o pid= -o command=") cat ${JSON.stringify(PS_COMMAND)} ;;
+  "-o lstart= -p "*) f=${JSON.stringify(FAKE)}/lstart-$4; [ -f "$f" ] && cat "$f" || exit 1 ;;
   *) echo "fake ps: unexpected arguments" >&2; exit 1 ;;
 esac`)
 shFake('sysctl', `[ "$*" = "-n kern.memorystatus_vm_pressure_level" ] || { echo "fake sysctl: unknown oid" >&2; exit 1; }
@@ -868,13 +1247,13 @@ const fakeState = (more = {}) => ({
   runtimes: [{ identifier: RT_ID, name: 'iOS 99.1', version: '99.1', platform: 'iOS', isAvailable: true, supportedDeviceTypes: [{ identifier: TY_ID, name: 'iPhone 99' }] }],
   devicetypes: [{ identifier: TY_ID, name: 'iPhone 99' }],
   procs: [{ pid: 1, pgid: 1, name: '/sbin/launchd', command: '/sbin/launchd' }, { pid: 4001, pgid: 4001, name: '/Users/demo/actions runner/bin/Runner.Listener', command: 'Runner.Listener run' }],
-  shots: [A.toString('base64'), A.toString('base64')],
+  shots: [A.toString('base64')],
   ...more,
 })
 const setFake = s => {
   fs.writeFileSync(STATE, JSON.stringify(s))
-  fs.writeFileSync(path.join(FAKE, 'ps-comm'), s.procs.map(p => `  ${p.pid}  ${p.pgid} ${p.name}\n`).join(''))
-  fs.writeFileSync(path.join(FAKE, 'ps-command'), s.procs.map(p => `  ${p.pid} ${p.command}\n`).join(''))
+  fs.writeFileSync(PS_COMM, s.procs.map(p => `  ${p.pid}  ${p.pgid} ${p.name}\n`).join(''))
+  fs.writeFileSync(PS_COMMAND, s.procs.map(p => `  ${p.pid} ${p.command}\n`).join(''))
   fs.writeFileSync(path.join(FAKE, 'pressure'), `${s.pressure}\n`)
   fs.rmSync(LOG, { force: true })
 }
@@ -895,6 +1274,7 @@ const SECRETS = {
   APP_STUB_AGENDA_SCRIPT: 'fake-outside-script',
   NODE_OPTIONS: '--max-old-space-size=1234',
   HTTPS_PROXY: 'http://proxy.example.invalid:3128',
+  SSH_AUTH_SOCK: '/made-up/agent.sock',
 }
 // On a Mac, git itself is an xcrun shim that reads DEVELOPER_DIR, so it must be the real one
 // there; elsewhere a made-up one.
@@ -908,32 +1288,37 @@ const SHELL_ADDS = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCOD
 const envNames = env => Object.keys(env).filter(k => !SHELL_ADDS.has(k)).sort()
 const XCODE_NAMES = ['DEVELOPER_DIR', 'HOME', 'LANG', 'PATH', 'TMPDIR', 'USER']
 const noGh = { ...github, iphoneRunsInProgress: async () => ({ in_progress: false, runs: [] }) }
+const STATUS_BAR_LITERAL = ['--time', '9:41', '--dataNetwork', 'wifi', '--wifiMode', 'active', '--wifiBars', '3', '--cellularMode', 'active', '--cellularBars', '4', '--operatorName', '', '--batteryState', 'charged', '--batteryLevel', '100']
+const noSecrets = (bin, env) => { const text = JSON.stringify(env); for (const v of Object.values(SECRETS)) assert.ok(!text.includes(v), `${bin} saw ${v}`) }
+let wholeRunMs = 3000
 
 await test('the real layer: every call\'s exact arguments and environment; each change confirmed on the tool\'s own device; settings only from the block', async () => {
   setFake(fakeState())
   const out = freshOut()
   const stdout = sink()
+  const t0 = Date.now()
   const r = await run(['--config', CFG, '--commit', repo.c[4], '--shot', 'Home', '--out', out], { cwd: repo.dir, env: PARENT_ENV, sim: simMod, github: noGh, stdout, stderr: sink(), limits: FAST })
+  wholeRunMs = Date.now() - t0
   assert.deepEqual(JSON.parse(stdout.text()), r.result)
   assert.equal(r.exitCode, 0, JSON.stringify(r.result))
+  assert.deepEqual(leftovers(), [])
   const udid = r.result.udid
   const log = readLog()
   const xc = log.filter(l => l.bin === 'xcrun').map(l => l.argv.slice(1))
   const changes = ['create', 'shutdown', 'erase', 'delete', 'boot', 'bootstatus', 'install', 'launch', 'status_bar', 'io']
   const app = path.join(PRODUCTS, 'DemoApp.app')
+  const capture = n => ['io', udid, 'screenshot', '--type=png', path.join(CACHE, 'run', 'captures', `capture-${n}.png`)]
   assert.deepEqual(xc.filter(a => changes.includes(a[0])), [
     ['create', DEVICE_NAME, TY_ID, RT_ID],
     ['erase', udid],
     ['boot', udid],
     ['bootstatus', udid, '-b'],
     ['install', udid, app],
-    ['status_bar', udid, 'override', ...STATUS_BAR_ARGS],
+    ['status_bar', udid, 'override', ...STATUS_BAR_LITERAL],
     ['launch', udid, BUNDLE, ...ARGS],
-    ['io', udid, 'screenshot', '--type=png', path.join(CACHE, 'run', 'shots', 'shot-1.png')],
-    ['io', udid, 'screenshot', '--type=png', path.join(CACHE, 'run', 'shots', 'shot-2.png')],
+    capture(1), capture(2), capture(3),
     ['shutdown', udid],
   ])
-  assert.deepEqual(STATUS_BAR_ARGS.slice(0, 2), ['--time', '9:41'])
   // Every call that changes a device follows a fresh list of the devices.
   for (let i = 0; i < xc.length; i++)
     if (changes.includes(xc[i][0]) && xc[i][0] !== 'create' && xc[i][0] !== 'bootstatus') assert.deepEqual(xc[i - 1], ['list', 'devices', '--json'], `${xc[i][0]} was confirmed first`)
@@ -941,14 +1326,15 @@ await test('the real layer: every call\'s exact arguments and environment; each 
     'build', '-project', path.join(CACHE, 'run', 'src', PROJECT), '-scheme', 'DemoApp', '-configuration', 'Debug',
     '-destination', `platform=iOS Simulator,id=${udid}`, '-derivedDataPath', path.join(CACHE, 'DerivedData'),
     '-clonedSourcePackagesDirPath', path.join(CACHE, 'SourcePackages'), '-onlyUsePackageVersionsFromResolvedFile',
-    'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_IDENTITY=-',
+    'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_IDENTITY=-', 'COMPILER_INDEX_STORE_ENABLE=NO',
   ]])
   assert.deepEqual(log.filter(l => l.bin === 'plutil').map(l => l.argv), [['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(app, 'Info.plist')]])
+  // The lock asked ps for this process's start time.
+  assert.ok(log.some(l => l.bin === 'ps' && l.argv.join(' ') === `-o lstart= -p ${process.pid}`))
   // The environments: an allow-list for Xcode, the launch's SIMCTL_CHILD_ names from the
   // block alone, and PATH and LC_ALL for the probes. No key of the parent reaches any child.
   for (const { bin, argv, env } of log.filter(l => l.env)) {
-    const text = JSON.stringify(env)
-    for (const v of Object.values(SECRETS)) assert.ok(!text.includes(v), `${bin} saw ${v}`)
+    noSecrets(bin, env)
     assert.ok(env.PATH.split(':').every(p => p.startsWith('/')), 'PATH holds absolute entries only')
     if (bin === 'xcrun' && argv[1] === 'launch') {
       assert.deepEqual(envNames(env), [...XCODE_NAMES, 'SIMCTL_CHILD_APP_STUB_AGENDA', 'SIMCTL_CHILD_APP_STUB_CLOCK', 'SIMCTL_CHILD_APP_STUB_NOTES'].sort())
@@ -965,34 +1351,44 @@ await test('the real layer: every call\'s exact arguments and environment; each 
   assert.equal(d.state, 'Shutdown')
   assert.equal(d.erased, 1)
   assert.deepEqual(d.launched, ARGS)
+  assert.deepEqual(d.statusBar, STATUS_BAR_LITERAL)
   assert.equal(readRun(out).pictures[0].pixels_sha256, pixels(A))
   removeScratchDir(out)
 })
 
-await test('the real layer refuses any change to a device not named pulse-pictures', async () => {
+await test('the real layer refuses any change to a device not named pulse-pictures, or listed twice; a gone one is retryable', async () => {
   const other = 'BBBBBBBB-0000-4000-8000-000000000001'
-  setFake(fakeState({ devices: { [RT_ID]: [{ udid: other, name: 'Demo-Dev', state: 'Booted', isAvailable: true, deviceTypeIdentifier: TY_ID }] } }))
+  const twice = 'CCCCCCCC-0000-4000-8000-000000000001'
+  const dup = { udid: twice, name: DEVICE_NAME, state: 'Shutdown', isAvailable: true, deviceTypeIdentifier: TY_ID }
+  setFake(fakeState({ devices: { [RT_ID]: [{ udid: other, name: 'Demo-Dev', state: 'Booted', isAvailable: true, deviceTypeIdentifier: TY_ID }, dup], [OTHER_RT]: [dup] } }))
   const c = simMod.makeSimulator({ env: PARENT_ENV, limits: FAST })
   const file = path.join(mk('shots-x'), 'x.png')
-  for (const call of [() => c.shutdown(other), () => c.erase(other), () => c.deleteDevice(other), () => c.boot(other), () => c.install(other, '/made-up/Demo.app'),
-    () => c.launch(other, BUNDLE, [], {}), () => c.statusBar(other), () => c.screenshot(other, file)])
-    await rejectsCode(call(), 'device_refused')
+  for (const u of [other, twice])
+    for (const call of [() => c.shutdown(u), () => c.erase(u), () => c.deleteDevice(u), () => c.boot(u), () => c.install(u, '/made-up/Demo.app'),
+      () => c.launch(u, BUNDLE, [], {}), () => c.statusBar(u), () => c.screenshot(u, file)])
+      await rejectsCode(call(), 'device_refused')
   await rejectsCode(c.erase('booted'), 'device_refused', /is not a simulator udid/)
   await rejectsCode(c.create('-h', RT_ID), 'device_failed', /not an identifier/)
   const badApp = mk('apps-bad/Demo.app')
   fs.writeFileSync(path.join(badApp, 'Info.plist'), '{"CFBundleIdentifier":"com.example.demo x"}')
   await rejectsCode(c.bundleId(badApp), 'bad_bundle_id')
-  await rejectsCode(c.erase('AAAAAAAA-0000-4000-8000-00000000FFFF'), 'device_refused')
+  await assert.rejects(c.erase('AAAAAAAA-0000-4000-8000-00000000FFFF'), e => e.code === 'device_failed' && e.extra.reason === 'device_gone' && isRetryable(e.code, e.extra.reason))
+  await rejectsCode(c.install(other, 'rel/Demo.app'), 'install_failed', /not absolute/)
+  await rejectsCode(c.build({ project: '/p.xcodeproj', scheme: 'DemoApp', udid: 'booted', derivedData: '/d', packages: '/k', pinned: false }), 'device_refused')
   assert.deepEqual([...new Set(readLog().filter(l => l.bin === 'xcrun').map(l => l.argv.slice(1, 2).join(' ')))], ['list'], 'only lists ran')
+  assert.ok(!readLog().some(l => l.bin === 'xcodebuild'))
   assert.equal(c.shutdownSync(other), false)
+  assert.equal(c.shutdownSync(twice), false)
   assert.equal(readFake().devices[RT_ID][0].state, 'Booted')
   // The launch refuses settings it would not pass, before it runs anything.
   setFake(fakeState())
-  for (const s of [{ DYLD_INSERT_LIBRARIES: 'x' }, { SIMCTL_CHILD_X: 'x' }, { 'bad name': 'x' }, { APP_X: 'a\0b' }])
-    await rejectsCode(c.launch(other, BUNDLE, [], s), 'launch_refused')
-  await rejectsCode(c.launch(other, BUNDLE, ['--real data'], {}), 'launch_refused')
+  for (const [s, reason] of [[{ DYLD_INSERT_LIBRARIES: 'x' }, 'name'], [{ SIMCTL_CHILD_X: 'x' }, 'name'], [{ 'bad name': 'x' }, 'name'], [{ APP_X: 'a\0b' }, 'value'], [{ APP_X: 'x'.repeat(512 * 1024 + 1) }, 'value']])
+    await assert.rejects(c.launch(other, BUNDLE, [], s), e => e.code === 'launch_refused' && e.extra.reason === reason)
+  await assert.rejects(c.launch(other, BUNDLE, ['--real data'], {}), e => e.code === 'launch_refused' && e.extra.reason === 'argument')
   await rejectsCode(c.launch(other, 'com.example.demo;x', [], {}), 'bad_bundle_id')
   assert.deepEqual(readLog(), [])
+  // The value cap is a limit, not a ban.
+  assert.equal(simMod.checkLaunch(BUNDLE, [], { APP_X: 'x'.repeat(512 * 1024) }).SIMCTL_CHILD_APP_X.length, 512 * 1024)
 })
 
 await test('the real layer: probes, the build\'s flags and failures, a strict fake\'s errors, output that is not JSON', async () => {
@@ -1003,23 +1399,55 @@ await test('the real layer: probes, the build\'s flags and failures, a strict fa
   assert.equal(await c.pressure(), 1)
   assert.deepEqual(readLog().map(l => l.argv), [['-A', '-ww', '-o', 'pid=', '-o', 'pgid=', '-o', 'comm='], ['-A', '-ww', '-o', 'pid=', '-o', 'command='], ['-n', 'kern.memorystatus_vm_pressure_level']])
   for (const { env } of readLog()) assert.deepEqual(envNames(env), ['LC_ALL', 'PATH'])
-  setFake(fakeState({ pressure: 'warn' }))
-  await rejectsCode(c.pressure(), 'probe_failed')
+  // A process's start time, or null.
+  fs.writeFileSync(path.join(FAKE, 'lstart-77'), 'Mon Jan  1 00:00:00 2030\n')
+  assert.equal(c.processStart(77), 'Mon Jan  1 00:00:00 2030')
+  assert.equal(c.processStart(78), null)
+  assert.equal(c.processStart(-1), null)
+  // The runtime's supported device types are read.
+  assert.deepEqual((await c.listRuntimes())[0].supportedDeviceTypes, [TY_ID])
+  for (const level of ['warn', '1x', '12345']) {
+    setFake(fakeState({ pressure: level }))
+    await rejectsCode(c.pressure(), 'probe_failed')
+  }
+  // An empty process list is a failed read, never "nothing running".
+  setFake(fakeState({ procs: [] }))
+  await rejectsCode(c.processes(), 'probe_failed', /listed no processes/)
   setFake(fakeState({ garbage: true }))
   await rejectsCode(c.listDevices(), 'device_failed')
   setFake(fakeState())
+  await rejectsCode(simMod.makeSimulator({ env: PARENT_ENV, limits: { ...FAST, maxStdoutBytes: 10 } }).listDevices(), 'device_failed', /wrote over 10 bytes/)
   await rejectsCode(c.create(TY_ID, 'com.apple.CoreSimulator.SimRuntime.iOS-1-0'), 'device_failed')
   await rejectsCode(c.create('iPhone 99', RT_ID), 'device_failed')
+  // A launch whose answer carries no pid is a failed launch.
+  const mineU = 'DDDDDDDD-0000-4000-8000-000000000001'
+  setFake(fakeState({ launchNoPid: true, devices: { [RT_ID]: [{ udid: mineU, name: DEVICE_NAME, state: 'Booted', isAvailable: true, deviceTypeIdentifier: TY_ID, installed: [BUNDLE] }] } }))
+  await rejectsCode(c.launch(mineU, BUNDLE, [], {}), 'launch_failed', /did not answer with the app's pid/)
+  setFake(fakeState({ devices: { [RT_ID]: [{ udid: mineU, name: DEVICE_NAME, state: 'Booted', isAvailable: true, deviceTypeIdentifier: TY_ID, installed: [BUNDLE] }] } }))
+  assert.equal(await c.launch(mineU, BUNDLE, [], {}), 4242)
+  // HOME is always set for Xcode, from the user's home when the parent has none.
+  setFake(fakeState())
+  await simMod.makeSimulator({ env: { PATH: `${FAKE}:${process.env.PATH}` }, limits: FAST }).listDevices()
+  assert.equal(readLog()[0].env.HOME, os.homedir())
   // Unpinned: no -onlyUsePackageVersionsFromResolvedFile; a workspace is built as one.
   const b = { project: path.join(T, 'p.xcworkspace'), scheme: 'DemoApp', udid: 'AAAAAAAA-0000-4000-8000-000000000001', derivedData: mk('dd-x'), packages: mk('pk-x'), pinned: false }
   setFake(fakeState())
   await c.build(b)
   assert.deepEqual(readLog()[0].argv.slice(0, 3), ['build', '-workspace', b.project])
   assert.ok(!readLog()[0].argv.includes('-onlyUsePackageVersionsFromResolvedFile'))
-  setFake(fakeState({ xcodebuild: 'fail' }))
-  await assert.rejects(c.build(b), e => e.code === 'build_failed' && e.extra.reason === 'compile')
-  setFake(fakeState({ xcodebuild: 'fail-packages' }))
-  await assert.rejects(c.build(b), e => e.code === 'build_failed' && e.extra.reason === 'packages')
+  // Each failure's reason; disk words win; a password in a quoted URL is masked.
+  for (const [mode, code, reason] of [['fail', 'build_failed', 'compile'], ['fail-packages', 'build_failed', 'packages'], ['fail-pins', 'build_failed', 'pins'],
+    ['fail-infra', 'build_failed', 'infra'], ['signal', 'build_failed', 'infra'], ['fail-disk', 'disk_full', undefined], ['fail-url', 'build_failed', 'packages']]) {
+    setFake(fakeState({ xcodebuild: mode }))
+    await assert.rejects(c.build(b), e => {
+      assert.equal(e.code, code, mode)
+      assert.equal(e.extra.reason, reason, mode)
+      assert.ok(!e.message.includes('fake-pass-for-tests'), 'the password is masked')
+      if (mode === 'fail-infra') assert.equal(e.extra.stale_modules, true)
+      if (mode === 'fail-url') assert.match(e.message, /https:\/\/\*\*\*@git\.example\.invalid/)
+      return true
+    })
+  }
   // sysctl's folder is added after the parent's PATH; every GIT_* and DYLD_* name is dropped at entry.
   assert.equal(simMod.probeEnv({ PATH: '/a:rel' }).PATH, '/a:/usr/sbin:/sbin')
   assert.equal(simMod.probeEnv({ PATH: '/usr/sbin:/a' }).PATH, '/usr/sbin:/a:/sbin')
@@ -1029,7 +1457,7 @@ await test('the real layer: probes, the build\'s flags and failures, a strict fa
   await rejectsCode(none.processes(), 'probe_failed')
 })
 
-await test('the real layer: a build past its limit is stopped and its whole group killed; at the overall limit nothing starts', async () => {
+await test('the real layer: a build past its limit gets TERM, then KILL for its whole group; at the overall limit it stops as overall, and nothing starts after it', async () => {
   setFake(fakeState({ xcodebuild: 'hang' }))
   const c = simMod.makeSimulator({ env: PARENT_ENV, limits: { ...FAST, buildMs: 300 } })
   const b = { project: path.join(T, 'p.xcodeproj'), scheme: 'DemoApp', udid: 'AAAAAAAA-0000-4000-8000-000000000001', derivedData: mk('dd-y'), packages: mk('pk-y'), pinned: true }
@@ -1039,51 +1467,92 @@ await test('the real layer: a build past its limit is stopped and its whole grou
   const kid = readLog().find(l => l.child && l.of === xb.pid).child
   assert.ok(await waitDead(xb.pid, 2000), 'xcodebuild was killed')
   assert.ok(await waitDead(kid, 2000), "xcodebuild's child, which ignores TERM, was killed")
-  assert.equal(isRetryable('timeout'), true)
+  assert.ok(readLog().some(l => l.term === xb.pid), 'TERM came first')
+  // A near deadline and a long step limit: stopped as overall.
+  setFake(fakeState({ xcodebuild: 'hang' }))
+  const near = simMod.makeSimulator({ env: PARENT_ENV, limits: { ...FAST, buildMs: 60_000 }, deadline: Date.now() + 400 })
+  await assert.rejects(near.build(b), e => e.code === 'timeout' && e.extra.reason === 'overall')
+  endAll()
   setFake(fakeState())
   const late = simMod.makeSimulator({ env: PARENT_ENV, limits: FAST, deadline: Date.now() - 1 })
   await assert.rejects(late.listDevices(), e => e.code === 'timeout' && e.extra.reason === 'overall' && /not started/.test(e.message))
   assert.deepEqual(readLog(), [])
 })
 
-await test('the command: SIGTERM mid-screenshot kills the children, shuts the device down, deletes the work, prints interrupted, exits 143', async () => {
-  setFake(fakeState({ hang: 'io' }))
+await test('the command at its overall limit: timeout overall, and clean-up still shuts the device down', async () => {
+  setFake(fakeState({ hang: 'bootstatus' }))
   const out = freshOut()
-  const child = spawn(process.execPath, [path.join(HERE, 'phone-sim-before.mjs'), '--config', CFG, '--commit', repo.c[4], '--shot', 'Home', '--out', out],
-    { cwd: repo.dir, env: PARENT_ENV, stdio: ['ignore', 'pipe', 'pipe'] })
-  started.add(child.pid)
-  let text = ''
-  child.stdout.on('data', d => { text += d })
-  const exited = new Promise(r => child.on('exit', (code, sig) => r(code ?? sig)))
-  let io
-  for (let t = 0; t < 15000 && !io && child.exitCode === null; t += 25) {
-    await sleep(25)
-    const l = readLog()
-    const s = l.find(x => x.bin === 'xcrun' && x.argv[1] === 'io')
-    if (s && l.some(x => x.child && x.of === s.pid)) io = s
-  }
+  const stdout = sink()
+  const r = await run(['--config', CFG, '--commit', repo.c[4], '--shot', 'Home', '--out', out], { cwd: repo.dir, env: PARENT_ENV, sim: simMod, github: noGh, stdout, stderr: sink(), limits: { ...FAST, totalMs: Math.max(2000, 2 * wholeRunMs) } })
   endAll()
-  assert.ok(io, `the screenshot started: ${text.slice(0, 600)}`)
-  assert.equal(readFake().devices[RT_ID][0].state, 'Booted')
-  assert.ok(fs.existsSync(path.join(CACHE, 'run')), 'the work folder exists mid-run')
-  child.kill('SIGTERM')
-  assert.equal(await exited, 143)
-  const res = JSON.parse(text)
-  assert.equal(res.code, 'interrupted')
-  assert.equal(res.retryable, true)
-  assert.equal(typeof res.seconds, 'number')
-  const kid = readLog().find(l => l.child && l.of === io.pid).child
-  assert.ok(await waitDead(io.pid, 2000), 'simctl was killed')
-  assert.ok(await waitDead(kid, 2000), "simctl's child was killed")
-  assert.equal(readFake().devices[RT_ID][0].state, 'Shutdown', 'the device was shut down')
-  // The four busy checks asked GitHub, through gh, about the block's workflow only, with
-  // gh's own allow-list (the token, no other key).
-  const gh = readLog().filter(l => l.bin === 'gh')
-  assert.equal(gh.length, 20)
-  for (const { argv, env } of gh) {
-    assert.match(argv.at(-1), /^repos\/example-owner\/demo-app\/actions\/workflows\/phone\.yml\/runs\?status=[a-z_]+&per_page=100$/)
-    assert.equal(env.GH_TOKEN, SECRETS.GH_TOKEN)
-    assert.ok(!JSON.stringify(env).includes(SECRETS.DEMO_API_KEY))
+  assert.ok(readLog().some(l => l.bin === 'xcrun' && l.argv[1] === 'bootstatus'), 'it reached the boot')
+  const res = failed(r, 'timeout', 'overall')
+  assert.equal(res.step, 'boot')
+  assert.ok(!('cleanup' in res), 'clean-up had no trouble')
+  assert.equal(readFake().devices[RT_ID][0].state, 'Shutdown')
+  assert.deepEqual(res.devices_deleted, [], 'a timeout keeps the device')
+  assert.deepEqual(leftovers(), [])
+})
+
+await test('the command: SIGTERM mid-capture, SIGINT and SIGHUP mid-create kill the children, shut the device down, delete the work, print interrupted', async () => {
+  // SIGTERM stops the capture of a whole run; SIGINT and SIGHUP stop the device's creation,
+  // which keeps the case fast.
+  for (const [sig, exit, sub] of [['SIGTERM', 143, 'io'], ['SIGINT', 130, 'create'], ['SIGHUP', 129, 'create']]) {
+    setFake(fakeState({ hang: sub }))
+    const out = freshOut()
+    const child = spawn(process.execPath, [path.join(HERE, 'phone-sim-before.mjs'), '--config', CFG, '--commit', repo.c[4], '--shot', 'Home', '--out', out],
+      { cwd: repo.dir, env: PARENT_ENV, stdio: ['ignore', 'pipe', 'pipe'] })
+    started.add(child.pid)
+    let text = ''
+    child.stdout.on('data', d => { text += d })
+    const exited = new Promise(r => child.on('exit', (code, s) => r(code ?? s)))
+    let io
+    for (let t = 0; t < 15000 && !io && child.exitCode === null; t += 25) {
+      await sleep(25)
+      const l = readLog()
+      const s = l.find(x => x.bin === 'xcrun' && x.argv[1] === sub)
+      if (s && l.some(x => x.child && x.of === s.pid)) io = s
+    }
+    endAll()
+    assert.ok(io, `${sig}: simctl ${sub} started: ${text.slice(0, 600)}`)
+    if (sub === 'io') {
+      assert.equal(readFake().devices[RT_ID][0].state, 'Booted')
+      assert.ok(fs.existsSync(path.join(CACHE, 'run')), 'the work folder exists mid-run')
+    }
+    assert.ok(fs.existsSync(LOCKFILE), 'the lock is held mid-run')
+    const before = readLog().length
+    child.kill(sig)
+    assert.equal(await exited, exit, sig)
+    const res = JSON.parse(text)
+    assert.deepEqual(Object.keys(res).sort(), ['code', 'message', 'ok', 'retryable', 'seconds', 'step', 'timings'])
+    assert.equal(res.code, 'interrupted')
+    assert.equal(res.retryable, true)
+    assert.equal(res.step, sub === 'io' ? 'settle' : 'start')
+    assert.deepEqual(Object.keys(res.timings).sort(), sub === 'io' ? ['boot', 'build', 'export', 'install_launch'] : [])
+    assert.equal(typeof res.seconds, 'number')
+    const kid = readLog().find(l => l.child && l.of === io.pid).child
+    assert.ok(await waitDead(io.pid, 2000), 'simctl was killed')
+    assert.ok(await waitDead(kid, 2000), "simctl's child was killed")
+    if (sub === 'io') assert.equal(readFake().devices[RT_ID][0].state, 'Shutdown', `${sig}: the device was shut down`)
+    assert.deepEqual(leftovers(), [], `${sig}: nothing left`)
+    // The signal path's simctl calls get the allow-list, like every other.
+    const after = readLog().slice(before).filter(l => l.bin === 'xcrun')
+    if (sub === 'io') assert.deepEqual(after.map(l => l.argv[1]), ['list', 'shutdown'])
+    for (const { env } of after) {
+      assert.deepEqual(envNames(env), XCODE_NAMES)
+      noSecrets('xcrun', env)
+    }
+    if (sig === 'SIGTERM') {
+      // The four busy checks asked GitHub, through gh, about the block's workflow only, with
+      // gh's own allow-list (the token, no other key).
+      const gh = readLog().filter(l => l.bin === 'gh')
+      assert.equal(gh.length, 20)
+      for (const { argv, env } of gh) {
+        assert.match(argv.at(-1), /^repos\/example-owner\/demo-app\/actions\/workflows\/phone\.yml\/runs\?status=[a-z_]+&per_page=100$/)
+        assert.equal(env.GH_TOKEN, SECRETS.GH_TOKEN)
+        assert.ok(!JSON.stringify(env).includes(SECRETS.DEMO_API_KEY))
+      }
+    }
   }
   // A refusal from the command line: exit 1, one JSON object, nothing run.
   setFake(fakeState())
