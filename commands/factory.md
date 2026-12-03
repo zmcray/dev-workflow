@@ -234,7 +234,7 @@ Every red-main hard stop also files the `restore-baseline` follow-up in Step 5. 
 2. **Sort the merged issues' acceptance criteria. None of them becomes a check: the morning list holds only what Zack must do for work to keep moving (MCR-2748).** Go through every merged issue's acceptance criteria. Each one lands in exactly one place:
    - **Asserted by a merged test:** dropped. CI verified it.
    - **How a screen looks or behaves, not asserted by a test** (UI, layout, "not screenshotted"): recorded in the ledger as `"not_eyeballed": [{ "issue", "criterion", "pr" }]`, then looked at by the agent in the **Morning check** (item 2a). Never a check ask.
-2a. **Morning check.** Run the **Morning check** (its section below) on tonight's `not_eyeballed` rows. It marks each row `checked-by-agent`, `flagged` or `cannot-check`, files a Bug for each plain defect it flagged, and files at most one `other-morning-check` follow-up for the taste and cannot-check rows (item 3 sends it with the other follow-ups).
+2a. **Morning check.** Run the **Morning check** (its section below) on tonight's `not_eyeballed` rows. It marks each row `checked-by-agent`, `flagged` or `cannot-check`, files a Bug for each plain defect it flagged, and files at most one `other-morning-check` follow-up for the taste rows and the cannot-check rows left after its second look (item 3 sends it with the other follow-ups).
    - **A live-schema or prod read the builder could not run, or anything else noted "not run":** redo it now. If only Zack can do it, file an `other-<slug>` follow-up in item 3.
    - **A product question hiding in a criterion** (which behavior, which wording, which scope): a `decide-scope` follow-up in item 3 with the real question.
    Merged issues close to Done on merge (GitHub integration); a kick back reopens the issue. Per-issue merge comments keep the PR summary and judgment calls and end with one line: `Morning review: see the Factory <date> status update.`
@@ -250,7 +250,7 @@ Asks: <w> filed, <r> resolved, <o> open. (or) Asks not synced: <asks.warning>. T
 Merged: MCR-… (PR), MCR-… (PR)
 Specced: <n> by the night (MCR-…, MCR-…), <s> skipped (MCR-… <reason>, …) (from the ledger's `specced`; omit the line when nothing was read)
 Checked by agent: <n> look right (MCR-…, MCR-…) (omit the line at zero)
-Not eyeballed: MCR-… (looks wrong: <one line>, Bug MCR-…), MCR-… (cannot check: <reason>) (only the flagged and cannot-check rows; a Bug when one was filed; omit the line at zero)
+Not eyeballed: MCR-… (looks wrong: <one line>, Bug MCR-…), MCR-… (cannot check: <reason>), MCR-… (not live yet: <what turns it on>) (only the flagged and cannot-check rows; a Bug when one was filed; omit the line at zero)
 Human batch: MCR-… — <one-line ask> (procedure: `Run: bash scripts/wizards/<file>.sh`, or `steps in the ask` when it has no wizard)
 Canvases drawn: <group> → <url>: built on it MCR-… | draft waiting for Zack MCR-… | failed: <reason> (from the ledger's `canvases`; everything built on an agent canvas is named here; omit the line at zero)
 Failed: MCR-… — <one line>
@@ -298,7 +298,7 @@ A refusal at any point ends the batch: never retry it or route around it. A fail
 
 Merged UI work that no test asserts used to wait for Zack's eye (14 items on 2026-11-06). The agent looks first. It runs in Step 5 item 2a on tonight's rows, and alone with `/factory --check`, the short morning pass. Approved by Zack on 2026-11-06 (D-033); it files Bugs since 2026-11-19 (D-036). Build sessions outside the factory run the same per-row steps 1 to 6 after each merge that changes a screen, and record them on the issue instead of a ledger (`~/Developer/dev-workflow/rules/build.md` > Agent check after merge, D-041).
 
-**`--check` mode.** Run Step 1 items 0, 1 and 4 (preflight, project, asks check), then this section over every `not_eyeballed` row with no `check` in the ledgers of the last 7 days (all lanes and file names), then stop: write each result back into the ledger it came from, file the one ask, and open the `docs:` PR with the changed ledgers (Step 5 item 5's rules: no issue ID anywhere). No queue, no build, no status update. Close with one line: `Morning check: <c> look right, <f> flagged (Bugs: MCR-…; not filed: MCR-…), <x> cannot check. Ask: <filed | none>.`
+**`--check` mode.** Run Step 1 items 0, 1 and 4 (preflight, project, asks check), then this section over every `not_eyeballed` row with no `check` in the ledgers of the last 7 days (all lanes and file names), then stop: write each result back into the ledger it came from, file the one ask, and open the `docs:` PR with the changed ledgers (Step 5 item 5's rules: no issue ID anywhere). No queue, no build, no status update. Close with one line: `Morning check: <c> look right, <f> flagged (Bugs: MCR-…; not filed: MCR-…), <x> cannot check (<l> not live yet). Ask: <filed | none>.`
 
 **Budget.** At most 15 rows and 30 minutes a pass, oldest merge first; it may run past `stop_at`. Rows left over keep no `check` and wait for the next pass. One row is one issue and criterion; several criteria on one screen share one visit.
 
@@ -315,13 +315,23 @@ Merged UI work that no test asserts used to wait for Zack's eye (14 items on 202
 6. **Compare.** Against the canvas when the issue has a `Canvas:` or `Artboard:` link the lane can read (Step 3c > Which lanes draw), and always against the criterion text. `checked-by-agent` only when every element the criterion or canvas names is there, in the right place, readable, with nothing cut off, overflowing or overlapping at any checked width, and no console error from that page. Any doubt is `flagged`, with one line on what looks wrong ("Approve button below the fold at phone width", "card shows 0 min, canvas shows the week's total").
 7. **Record.** Upload the screenshots to the Linear issue and post one comment: `Agent check (<run_id>): looks right | looks wrong: <one line> | cannot check: <reason>. Criterion: <text>. Page: <url>.` with the images attached. Write the row's `check` in the ledger: `status`, `run_id`, `at`, `url` (the page), `screenshots` (that comment's URL), `note`, and `bug` when one was filed. When the upload fails, commit the PNGs under `docs/factory/checks/<run_id>/` with the docs PR and put that path in `screenshots`.
 
+**Before a row stays `cannot-check`,** the agent takes a second look, before step 7 records it:
+- **The PR's own screenshots.** Pictures of the screen the build already made: images in the PR body and comments, the issue's comments, and for an iPhone screen the CI screenshot set (`node ~/Developer/dev-workflow/scripts/pictures/phone-ci-fetch.mjs --commit <merge sha> --shot <name>`). When they show the screen the criterion names, compare them as step 6 does. They pass: the row is `checked-by-agent`, note `checked from the PR's screenshots`, with `screenshots` linking to them; no ask. They show a defect: the row is `flagged` like any other. None, or none that shows the criterion: it stays `cannot-check`.
+- **Not live yet.** A row whose screen Zack cannot meet in real use yet, because its feature waits on a switch, flag, setting or human step that is still off (a card that shows only once Auto-close is switched on), is no ask: he has nothing to look at. Note `not live yet: <what turns it on>`; it goes on the status update only.
+
 **A flagged row is objective or taste.**
 - **Objective:** content cut off, hidden, overlapping or overflowing; a number in the wrong format; a console error from that page. Nothing else. Re-check it on the current default branch and search Linear for a duplicate; gone, or already filed: note it on the row and file nothing. Otherwise file one Bug per root cause (rows with one cause share it) under the issue creation contract (`~/Developer/dev-workflow/rules/linear.md`): the epic's `hardening` milestone, the screenshot, `Bug`, one `flow:*` label and a priority, and `spec-ready` only when the fix is obvious and every criterion names a test. The row stays out of the ask. After 5 Bugs in a pass, file no more: the rest are only listed on the `Not eyeballed:` line (`--check`: the closing line).
 - **Taste:** every other flagged row, such as when the build and the canvas differ and nothing is broken. It goes to Zack in the one ask.
 
-**The one ask.** Taste and cannot-check rows go to Zack together: one `follow_up` per pass, key `other-morning-check`, hung on the first taste row's issue (or the first cannot-check row's when there is none). Runbook: one step per row, taste first, up to 7 (the 8th points at the status update): `MCR-… <criterion, short>: looks wrong: <note>` with an `open` action to its screenshots comment, or `MCR-… <criterion, short>: cannot check (<reason>)` with an `open` action to the page or the PR. `done_when`: `each item is looked at; a real problem is filed as a Bug or its issue reopened`. No taste row and nothing uncheckable: no ask.
+**The one ask.** Taste rows and the cannot-check rows still left go to Zack together (left: not checked from the PR's screenshots, not `not live yet`): one `follow_up` per pass, key `other-morning-check`, hung on the first taste row's issue (or the first cannot-check row's when there is none). Zack reads it in Pulse's Morning review with no other context, so write it for someone who has not seen the work:
+- **`ask`:** what he is deciding, in everyday words ("Do the two new cards on Today read right to you?").
+- **Steps:** one per row, taste first, up to 7 (the 8th points at the status update). Each says, in everyday words, what changed for him, where he will see it, and the one thing to decide: `<What it does for you>. <Where: the Pulse or app screen by the name it shows>. <The decision>.` For example: `Today now shows how many Zone 2 minutes you have this week. Today, the Zone 2 card. Is the number easy to read at a glance?` Its `open` action goes to the screen when it has a URL, else to the screenshots comment.
+- **Never on the ask or a step's text:** issue IDs, PR numbers, branch or file names, a cannot-check reason, or the words "native app". Those go in the actions' links and in `prompt_md`.
+- `done_when`: `each item is looked at; a real problem is filed as a Bug or its issue reopened`.
 
-**On the status update.** A flagged or cannot-check row also goes on the `Not eyeballed:` line; a `checked-by-agent` row goes on the `Checked by agent:` line only. The agent never reopens an issue from its own check.
+No taste row and no cannot-check row left: no ask.
+
+**On the status update.** A flagged or cannot-check row also goes on the `Not eyeballed:` line (a `not live yet` row as `(not live yet: <what turns it on>)`); a `checked-by-agent` row, one checked from the PR's screenshots included, goes on the `Checked by agent:` line only. The agent never reopens an issue from its own check.
 
 ## Asks
 
@@ -334,7 +344,7 @@ Everything a run needs from Zack is also stored as an **ask**: a row in `os.fact
 
 **Is it an ask?** Only when work cannot keep moving without one of four things: **Zack's hands** on a physical device, **a secret or sign-in in his name**, **his money**, or **a product judgment only he can make**. Everything else is agent work.
 - **Yes:** a vendor key or secret, an App Store or dashboard step, a prod migration no standing approval covers, a scope or naming decision, a red baseline the night could not fix, a blocked dependency, a chunk parked on a gate.
-- **No, the agent looks first:** "layout matches the canvas", "not screenshotted". The **Morning check** opens the screen: a plain defect becomes a Bug, and only a taste difference or what it cannot open reaches Zack, in one `other-morning-check` follow-up.
+- **No, the agent looks first:** "layout matches the canvas", "not screenshotted". The **Morning check** opens the screen: a plain defect becomes a Bug, and only taste, or a live screen it cannot see, reaches Zack in one `other-morning-check` follow-up.
 - **No, the agent does it first:** sampling records, finding the authoritative source or contract in the repo or Linear, comparing options against the PRD. The factory does it, posts the result on the issue, then asks only for the decision left, as a `decide-scope` with its recommended answer first (`Recommended: <option>, because <one line>`). Nothing left to decide, or a recommended "wait" or "leave as is" with nothing blocked behind it: no ask. Note a deferred one on the issue and on the status update's `Deferred decisions:` line.
 - **No, it is a spec gap:** a prerequisite nobody has packeted, or a contract the plan never settled. It goes on the status update's `Needs spec first:` line and stays out of the queue: /packets or a planning session fills it by day.
 - **No, keep it:** disposable infrastructure the factory itself made (a verification stack, a test project, a preview environment) is kept by default. List it in the ledger notes. Deleting it is never an ask; Zack deletes it when he wants to.
@@ -414,7 +424,7 @@ Report back on <MCR-123>: what you did and anything that surprised you.
 
 **Not an ask.** An item with nothing for Zack to do stays in the status update's prose:
 - a report of what shipped;
-- visual evidence the Morning check confirmed: the `Checked by agent:` line, never a follow-up (only its taste and cannot-check rows go into the one `other-morning-check` follow-up);
+- visual evidence the Morning check confirmed: the `Checked by agent:` line, never a follow-up (only its taste rows and the cannot-check rows left after its second look go into the one `other-morning-check` follow-up);
 - a skipped live read: the factory redoes it, or files a follow-up for the part only Zack can do;
 - a question hidden in a criterion: that becomes a `follow_up` with key `decide-scope` and the real question.
 
