@@ -38,6 +38,7 @@ jobs:
       - run: bash scripts/caspian-client-red-team-rule.test.sh
       - run: bash scripts/wizard-bar-rule.test.sh
       - run: bash scripts/apply-batch-rule.test.sh
+      - run: bash scripts/ci-budget-rule.test.sh
       - run: bash scripts/pictures/run-tests.sh
 
   guards:
