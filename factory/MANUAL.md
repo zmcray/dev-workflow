@@ -48,7 +48,7 @@
 **Purpose.** The only door from the shelf into the line. Ideas enter work here and nowhere else.
 
 **You do.**
-1. Open the project's `Stage: Idea` issues next to its one-page `STRATEGY.md` (`/ce-strategy` writes it once; revisit quarterly). The page is the yardstick: most ideas clearly serve one of its tracks or clearly do not.
+1. Open the project's `Stage: Idea` issues next to its short `STRATEGY.md`, two pages at most (`/ce-strategy` writes it once; revisit quarterly). The page is the yardstick: most ideas clearly serve one of its tracks or clearly do not.
 2. For each: **bet** (enters this week's scope), **park** (untouched), or **kill** (cancel with one line of why). Five minutes, hard cap.
 3. State the week's **appetite** per project before any scoping: *"Motus: one weekend, ~6 issues. Saidso: two nights."* Appetite is a time budget, not an estimate — scope gets hammered to fit it, never the reverse.
 
