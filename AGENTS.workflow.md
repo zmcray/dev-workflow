@@ -42,8 +42,8 @@ Hard rules for every session in every harness. Procedures live in `~/Developer/d
 
 - Names: the date goes last on every file and folder, never first (`<short-description>-YYYY-MM-DD`). Rename a date-first file when you move or copy it.
 - Plans: `docs/plans/<short-description>-YYYY-MM-DD.md`, date last (taken name: counter before the date). Archive to `docs/plans/archive/` with an `## Outcome` note.
-- PRDs `docs/strategy/` · factory ledgers `docs/factory/runs/` · checkpoints `docs/checkpoints/` · design briefs `docs/design/briefs/` · wizards `scripts/wizards/`
-- Research `docs/research/` (start at `INDEX.md`) · one glossary, `CONCEPTS.md` · ADRs `docs/adr/` · Linear link `.linear-project.json`
+- PRDs `docs/strategy/` · ledgers `docs/factory/runs/` · checkpoints `docs/checkpoints/` · briefs `docs/design/briefs/` · wizards `scripts/wizards/` · research `docs/research/` (start at `INDEX.md`) · glossary `CONCEPTS.md` · ADRs `docs/adr/` · Linear link `.linear-project.json`
+- Parked ideas (good, not now): `PARKING-LOT.md` at the repo root, made on first use. A parked idea gets an entry (title, date, idea, why parked, reopen when), not a Linear issue or a to-do; never build from it. Say once per session when it has entries. Taken up or dropped: delete the entry.
 
 ### Read before (files in `~/Developer/dev-workflow/rules/`)
 
