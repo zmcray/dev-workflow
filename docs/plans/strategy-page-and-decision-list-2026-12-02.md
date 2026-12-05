@@ -6,14 +6,14 @@
 - **Linear Project:** Workflow
 - **Linear Issue:** none named here; the follow-up issues carry a link to this file
 - **Task:** Decide what the deeper strategy for each product is, where it lives, and how its gaps become scheduled work. Research and shaping only. Nothing is built by this change.
-- **Status:** Approved by the owner in session on 2026-12-02. Revised the same day on his correction: a gap is a task, not a record in the decision log. Items under "Session picks" were not confirmed by him.
+- **Status:** Approved by the owner in session on 2026-12-02. Revised the same day on his correction: a gap is a task, not a record in the decision log. Revised on 2026-12-04 on his call: the short page may run to 1,200 words (about two pages), not 600, and has no fixed count of principles. Items under "Session picks" were not confirmed by him.
 - **Research decision:** extend. New topic `strategy-and-decision-records`, claims `strategy-doc-001` to `strategy-doc-010` (`docs/research/topics/strategy-and-decision-records.md`).
 
 ## The answer
 
 There is no long strategy document. A product's strategy is three things:
 
-1. **The short page.** One file in the repo, 600 words or fewer, eight fixed parts. Already decided in the build review requirements document; not changed here.
+1. **The short page.** One file in the repo, 1,200 words or fewer (about two pages), eight fixed parts, and as many principles as the product has decided, one line each. Decided in the build review requirements document; the owner raised the cap from 600 words and dropped the "three to five" principle count on 2026-12-04.
 2. **The decision list.** The product's decisions in the decision log in the shared database. This extends the log that today holds only firm and operating-system decisions to hold decisions on everything.
 3. **A deep dive.** A file in the repo, written only when one section outgrows a paragraph (pricing, a market study, the science behind a product).
 
@@ -22,7 +22,7 @@ A strategy question with no answer yet is a **gap**. A gap is a task, not a deci
 ## Scope
 
 - **Digital products only**, internal and customer-facing. Non-digital ventures are deferred (owner, 2026-12-02). What was found for them is filed as `strategy-doc-009` and nothing is built on it.
-- The short page's eight parts and its 600-word limit are settled elsewhere and are not reopened.
+- The short page's eight parts and its 1,200-word limit (600 until 2026-12-04) are settled elsewhere and are not reopened here.
 - This is the standard and the follow-up list. It changes no rule, template, tool or table.
 
 ## Why not a long document
@@ -37,7 +37,7 @@ A strategy question with no answer yet is a **gap**. A gap is a task, not a deci
 
 | Part | What it holds | Where | Size | Who writes |
 |---|---|---|---|---|
-| Short page | The eight answers, as they stand today | A file at the repo root | 600 words or fewer | An agent drafts; the owner approves a shift in direction |
+| Short page | The eight answers, as they stand today | A file at the repo root | 1,200 words or fewer (about two pages) | An agent drafts; the owner approves a shift in direction |
 | Decision list | Every decision made for the product, proposed or settled | The decision log in the shared database, filtered to the product | One record per decision | An agent proposes a record; only the owner settles one |
 | Deep dive | One section that needs more than a paragraph | `docs/strategy/` in the repo, linked from "Go deeper" | As long as it needs | An agent, on request |
 
