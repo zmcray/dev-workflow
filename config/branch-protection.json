@@ -13,6 +13,7 @@
     "sonar": { "required": ["ci"] },
     "quoting": { "required": ["check"] },
     "dev-workflow": { "required": ["tests"] },
+    "Postcards": { "required": ["ci"] },
     "mcray-os-skills": { "required": [], "gap": "No CI yet, so nothing to require. Protection still blocks direct pushes to main." }
   }
 }
