@@ -65,6 +65,24 @@ for name in factory skill style; do
   lacks "the $name file keeps no copy of the ladder's rungs" "$text" '\*\*Nobody there: do everything up to the yes\.\*\*|\*\*A wizard only for the stages that survive the cut\.\*\*'
 done
 
+# ── a setting on a signed-in page is agent work after a yes that names it (standing approval 3) ──
+signed=$(between "$asks" '## A setting on a signed-in page' '## ')
+has "asks.md has the signed-in page rule" "$asks" '^## A setting on a signed-in page$'
+has "it names the pages" "$signed" 'GitHub repo settings, Vercel, the routines page, Linear, a database dashboard'
+has "it is agent work through the browser" "$signed" 'is agent work, through the browser'
+has "it waits for a yes in chat that names the exact setting" "$signed" 'after his yes in chat names the exact setting'
+has "the agent reads the setting back afterwards" "$signed" 'reads the setting back'
+has "it rests on standing approval 3" "$signed" 'standing approval 3'
+for kept in 'typing or reading a secret' 'a sign-in' 'a consent screen' 'a purchase' 'an agreement'; do
+  has "the browser never does $kept" "$signed" "Never through the browser: .*$kept"
+done
+chunks=$(cat "$ROOT/rules/chunks.md")
+wiz=$(between "$chunks" '**Wizards for human procedures.**' '**Landing')
+lacks "chunks.md no longer calls a dashboard setting a procedure" "$wiz" 'a dashboard or console setting'
+has "chunks.md says a signed-in settings page is not a vendor screen" "$wiz" 'A setting on a page where Zack is already signed in is not a procedure'
+has "the wizard skill says a signed-in settings page is not a vendor screen" "$skill" 'A setting on a page where Zack is already signed in is not a vendor screen'
+has "the wizard skill has the agent set it through the browser" "$skill" 'through the browser after his yes in chat names the exact setting, then reads it back'
+
 if [[ "$FAILS" -gt 0 ]]; then
   printf '\n%s failed\n' "$FAILS"
   exit 1

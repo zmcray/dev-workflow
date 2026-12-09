@@ -24,3 +24,9 @@ A step goes to Zack only when work cannot keep moving without one of these four 
 - **A product judgment only he can make:** a scope, taste, naming or direction call.
 
 Everything else is agent work, even when it is slow or unfamiliar. A check the agent can read, a command it can run and a prompt it can paste into a session are never his steps.
+
+## A setting on a signed-in page
+
+A setting on a page where Zack is already signed in (GitHub repo settings, Vercel, the routines page, Linear, a database dashboard) is agent work, through the browser, after his yes in chat names the exact setting: the page, the setting and the value it gets. It is a rung 2 ask, never a card or a wizard. On the yes, the agent changes that one setting and nothing else, then reads the setting back from the page (or its API) and reports what it now shows. A yes for one setting covers only that setting. This is standing approval 3 (Zack's yes, 2026-12-02).
+
+Never through the browser: typing or reading a secret, a sign-in, a consent screen, a purchase, an agreement. Those stay his, as a line in the ask or a wizard stage.
