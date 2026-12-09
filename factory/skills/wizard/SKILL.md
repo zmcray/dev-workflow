@@ -63,7 +63,8 @@ Hold the bar the template sets: open the URL before asking for its value, use `a
 
 ### 4. Verify and hand off
 
-- `bash -n <script>`; run `shellcheck` if available.
+- `bash -n <script>`; run `shellcheck` if available; run the lint, `node <skill folder>/lint.mjs <script>` ([lint.mjs](lint.mjs), in this skill's folder).
+- The lint fails a stage that has the person paste a query and read back the result, confirm a fact an agent can read, or run another wizard, and names the stage. Cut that stage to the agent's pre-check or verify list, then apply **Does it need a script?** again. It is a heuristic on the stage text: a stage it passes can still be agent work, so the cut above still applies.
 - `chmod +x <script>`.
 - Don't run it end-to-end yourself: it opens browsers and blocks on human input. Trace it statically instead: every value from step 1 is captured and lands where step 1 said, and every `set_secret` name exactly matches a `secrets.*` reference in CI.
 - Tell the user how to run it, only once it is on their machine (**Hand over only what is on their machine**, below). If it's a repeatable setup path, commit it and link it from the README so the next person runs the script instead of asking an AI.
