@@ -21,7 +21,7 @@ A wizard holds only what needs the person's own hands: a click on a page no tool
 - **No queries to paste.** Never hand the person SQL, a curl or a command to run and read back. The agent runs reads itself.
 - **No record-what-you-chose prompts.** The agent reads the result from the system afterwards.
 - **Settings an API can set, the agent sets** (a routine's schedule or connectors, a repo setting, an env var through a CLI), with the person's yes in chat, instead of walking them through the screen.
-- **A setting on a page where Zack is already signed in is not a vendor screen** that earns a wizard (GitHub repo settings, Vercel, the routines page, Linear, a database dashboard). The agent sets it through the browser after his yes in chat names the exact setting, then reads it back (`~/Developer/dev-workflow/rules/asks.md` > A setting on a signed-in page). What stays a stage: typing or reading a secret, a sign-in, a consent screen, a purchase, an agreement.
+- **A setting on a page where Zack is already signed in is not a vendor screen** that earns a wizard (GitHub repo settings, Vercel, the routines page, Linear, a database dashboard). The agent sets it through the browser after his yes in chat names the exact setting, then reads it back (`~/Developer/dev-workflow/rules/asks.md` > A setting on a signed-in page). If the page asks him to sign in first, that sign-in is a line in the chat, not a wizard. What stays a stage: typing or reading a secret, a sign-in, a consent screen, a purchase, an agreement.
 - **Each stage is the click and where it happens.** The last stage says to come back to chat, where the agent verifies everything and reports.
 
 If nothing is left after the cut, there is no wizard: do the work in chat. If what is left is short, there is no wizard either (**Does it need a script?**, below). Example of the cut: a routine-setup wizard asked the person to confirm an issue was Done, paste SQL to check a stamp row, say which connectors were attached, and record which paste format they used. Every one of those was an agent read. What belonged in the wizard: create the routine on its page and paste the launcher.
@@ -64,7 +64,7 @@ Hold the bar the template sets: open the URL before asking for its value, use `a
 
 ### 4. Verify and hand off
 
-- `bash -n <script>`; run `shellcheck` if available; run the lint, `node <skill folder>/lint.mjs <script>` ([lint.mjs](lint.mjs), in this skill's folder).
+- `bash -n <script>`; run `shellcheck` if available; run the lint, `node <skill folder>/lint.mjs <script>` ([lint.mjs](lint.mjs), in this skill's folder; it needs `node`).
 - The lint fails a stage that has the person paste a query and read back the result, confirm a fact an agent can read, or run another wizard, and names the stage. Cut that stage to the agent's pre-check or verify list, then apply **Does it need a script?** again. It is a heuristic on the stage text: a stage it passes can still be agent work, so the cut above still applies.
 - `chmod +x <script>`.
 - Don't run it end-to-end yourself: it opens browsers and blocks on human input. Trace it statically instead: every value from step 1 is captured and lands where step 1 said, and every `set_secret` name exactly matches a `secrets.*` reference in CI.

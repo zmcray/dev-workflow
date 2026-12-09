@@ -6,12 +6,7 @@ Hard rules for every session in every harness. Procedures live in `~/Developer/d
 
 ### Never
 
-- Never ask Zack to paste a secret into chat, a file, or a command line, and never print, log, or echo a secret value. Hand him one command that prompts silently, writes every destination, and unsets the variable; verify by name only (`gh secret list`, `grep -c '^NAME=' .env`):
-
-  ```bash
-  read -rs "KEY?Paste NAME: " && echo && printf '\nNAME=%s\n' "$KEY" >> <repo>/.env && printf '%s' "$KEY" | gh secret set NAME -R <owner/repo> && unset KEY && echo "Done"
-  ```
-
+- Never ask Zack to paste a secret into chat, a file, or a command line, and never print, log, or echo a secret value. Hand him one command that prompts silently, writes every destination, and unsets the variable; verify by name only (`gh secret list`, `grep -c '^NAME=' .env`): `read -rs "KEY?Paste NAME: " && echo && printf '\nNAME=%s\n' "$KEY" >> <repo>/.env && printf '%s' "$KEY" | gh secret set NAME -R <owner/repo> && unset KEY && echo "Done"`
 - Never work on `main`. Check out the default branch and pull it before branching; use the Linear `gitBranchName`, else `feat/<short-slug>`.
 - Never merge a red or blocked PR, and never merge part of a group PR.
 - Never weaken, skip, or mock a failing assertion to get CI green. Quarantine a flaky test with a Linear issue instead.
@@ -24,9 +19,8 @@ Hard rules for every session in every harness. Procedures live in `~/Developer/d
 
 ### Merge and commit
 
-- **Merge on green.** CI green → merge (squash one chunk, `gh pr merge --rebase --delete-branch` for a group), pull the default branch, comment "PR merged" on each chunk's issue.
+- **Merge on green.** CI green → merge (squash one chunk, `gh pr merge --rebase --delete-branch` for a group), pull the default branch, comment "PR merged" on each chunk's issue. PR review is not a gate; CI and checking the live app after merge are.
 - Runs are strictly sequential: merge group N before branching N+1 (except work stacked on a migration awaiting its apply, `/factory`). If a PR cannot merge, stop the run there; a PR still red after its retry is a `failed` chunk instead (`goal-runs.md`). Opt out per repo with `"automerge": false` in `.linear-project.json`.
-- PR review is not a gate. CI plus checking the live app after merge are.
 - Commits are conventional with the issue ID: `feat: implement upload flow [MCR-123]`. One commit per chunk; leave the tree clean before the next chunk.
 - Test-first on `flow:design` and `flow:standard`: the failing test comes before the code.
 - **Escalation list:** auth, sessions, tokens, RLS or grants, migrations, deletion or export, payments, outbound fetch. A diff touching one gets the full `flow:design` review and lands in its own PR.

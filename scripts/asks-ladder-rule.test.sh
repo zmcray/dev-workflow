@@ -47,6 +47,8 @@ is "rules/asks.md is the only full copy of the ladder" "$copies" "rules/asks.md 
 
 # ── the core block: three lines that bind every session and point at the rule ──
 core_asks=$(between "$core" '### Asks' '### ')
+# README: the core block is kept to 60 lines; it loads in every session
+is "the core block stays within 60 lines" "$(( $(wc -l <"$ROOT/AGENTS.workflow.md") <= 60 ))" "1"
 is "the core block's Asks section has three lines" "$(grep -c '^- ' <<<"$core_asks")" "3"
 has "the core block points at rules/asks.md" "$core_asks" '~/Developer/dev-workflow/rules/asks\.md'
 has "the core block says do it" "$core_asks" 'Do it when it is inside the ask and easy to undo'
@@ -72,7 +74,12 @@ has "it names the pages" "$signed" 'GitHub repo settings, Vercel, the routines p
 has "it is agent work through the browser" "$signed" 'is agent work, through the browser'
 has "it waits for a yes in chat that names the exact setting" "$signed" 'after his yes in chat names the exact setting'
 has "the agent reads the setting back afterwards" "$signed" 'reads the setting back'
-has "it rests on standing approval 3" "$signed" 'standing approval 3'
+has "it rests on Zack's yes to the plan, not an unnamed approval" "$signed" 'Zack.s yes of 2026-12-02 \(agent-does-it-first plan, Part B4\)'
+lacks "it cites no standing approval that build.md does not define" "$signed" 'standing approval 3'
+has "it never changes a setting without a yes" "$signed" 'never lets it change a setting without one'
+has "it uses the browser that carries his sign-ins" "$signed" 'the browser that carries his sign-ins'
+has "a sign-in page makes the sign-in the one hands step" "$signed" 'the sign-in is the one hands step'
+has "with nobody there, it files one ask naming the setting" "$signed" 'With nobody there to say yes .*file one ask that names the exact setting'
 for kept in 'typing or reading a secret' 'a sign-in' 'a consent screen' 'a purchase' 'an agreement'; do
   has "the browser never does $kept" "$signed" "Never through the browser: .*$kept"
 done
