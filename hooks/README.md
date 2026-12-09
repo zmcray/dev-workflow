@@ -1,11 +1,20 @@
 # Hooks
 
-Claude Code hooks, installed once per Mac into `~/.claude/settings.json`. Both run from this checkout (`~/Developer/dev-workflow`), so a `git pull` updates them everywhere.
+Claude Code hooks, installed once per Mac into `~/.claude/settings.json`. All run from this checkout (`~/Developer/dev-workflow`), so a `git pull` updates them everywhere.
 
 | Hook | Event | What it does |
 |---|---|---|
 | `stop-fast-check.sh` | `Stop` | When an agent tries to end its turn, runs the repo's fast check from `config/fast-checks.json`. Exit 2 blocks the turn end and hands the failure back to the agent. |
 | `pretooluse-date-last.sh` | `PreToolUse`, matcher `Write\|Edit\|MultiEdit` | Blocks a Write that creates a new date-first file, and a Write or Edit to a `*.pbxproj` in a repo whose root has `project.yml` (XcodeGen generates it: edit `project.yml` and regenerate). |
+| `pretooluse-client-guard.sh` | `PreToolUse`, matcher `Bash\|mcp__.*` | Refuses a write to the McRay Group Well (a call whose input names its project ref) when the session's folder is under `~/Documents/Work/10_Clients/` or inside a git repo with a remote in the Absorption-Lab GitHub org. Reads pass. See below. |
+
+## The client guard
+
+- Fast path: the raw input is searched for the Well's ref first; no ref means exit 0 at once, with no JSON parse, node or git. It sees every Bash and connector call, so this is the whole cost for nearly all of them.
+- A write is the connector's `execute_sql` with anything but plain `select` statements, its migration, edge-function, branch, project and notebook tools, a `supabase` or `psql` command, or `apply.sh`, that names the ref. A SQL read is `select` statements only, with no `into`, locking, `set` and the like; anything doubtful counts as a write. Other connectors and commands that merely mention the ref (grep, git commit) pass.
+- Fails closed for a call that names the ref: an unreadable payload, a missing or unreadable `cwd`, or unreadable remotes exit 2. Exit 2 with a one-line reason on stderr is the block.
+- Names no client: the folder test is the `10_Clients` path and the repo test is the org. `hooks/pretooluse-client-guard.test.sh` greps the hook and itself for the folder names under the real `10_Clients`.
+- Not covered: cloud routines and claude.ai chats run no hooks, and a `cd` into a client folder inside one command does not change the session's folder.
 
 ## The Stop hook
 
