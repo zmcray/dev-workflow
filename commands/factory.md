@@ -344,12 +344,12 @@ Everything a run needs from Zack is also stored as an **ask**: a row in `os.fact
 - `follow_up`: anything else the night needs Zack to decide or do.
 - `check`: **retired (MCR-2748).** The schema keeps it for old rows; the helper refuses to file one. Step 1b resolves any that are still open.
 
-**Is it an ask?** Only when work cannot keep moving without one of four things: **Zack's hands** on a physical device, **a secret or sign-in in his name**, **his money**, or **a product judgment only he can make**. Everything else is agent work.
+**Is it an ask?** Only when work cannot keep moving without one of four things: **Zack's hands** on a physical device, **a secret or sign-in in his name**, **his money**, or **a product judgment only he can make**. Everything else is agent work. Full rule: `~/Developer/dev-workflow/rules/asks.md`.
 - **Yes:** a vendor key or secret, an App Store or dashboard step, a prod migration no standing approval covers, a scope or naming decision, a red baseline the night could not fix, a blocked dependency, a chunk parked on a gate.
 - **No, the agent looks first:** "layout matches the canvas", "not screenshotted". The **Morning check** opens the screen: a plain defect becomes a Bug, and only taste, or a live screen it cannot see, reaches Zack in one `other-morning-check` follow-up.
 - **No, the agent does it first:** sampling records, finding the authoritative source or contract in the repo or Linear, comparing options against the PRD. The factory does it, posts the result on the issue, then asks only for the decision left, as a `decide-scope` with its recommended answer first (`Recommended: <option>, because <one line>`). Nothing left to decide, or a recommended "wait" or "leave as is" with nothing blocked behind it: no ask. Note a deferred one on the issue and on the status update's `Deferred decisions:` line.
 - **No, it is a spec gap:** a prerequisite nobody has packeted, or a contract the plan never settled. It goes on the status update's `Needs spec first:` line and stays out of the queue: /packets or a planning session fills it by day.
-- **No, keep it:** disposable infrastructure the factory itself made (a verification stack, a test project, a preview environment) is kept by default. List it in the ledger notes. Deleting it is never an ask; Zack deletes it when he wants to.
+- **No, keep it:** disposable infrastructure the factory itself made (a verification stack, a test project, a preview environment) is kept by default. List it in the ledger notes. Only Zack deletes it, when he wants; never an ask.
 
 **Every ask hangs on one Linear issue.** A human step hangs on its own issue; a follow-up on the issue it is about. A follow-up with no issue (a red baseline, a broken shared dependency) hangs on a Bug filed for the break in `Platform: hardening`, or on the open one already there for the same break.
 
