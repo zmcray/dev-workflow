@@ -11,6 +11,7 @@ Lives at `~/Developer/dev-workflow` (**public** GitHub repo: anyone can read eve
 ```
 AGENTS.workflow.md          canonical, tool-agnostic workflow core: hard rules only, kept to 60 lines
 rules/                      the procedures, one file per topic, read on demand from this path
+                            (asks.md is the one full copy of the ask ladder)
                             (build, linear, chunks, design, goal-runs, delegation, ci, setup, research)
 deploy-agents-md.sh         pushes the block into each repo + repoints CLAUDE.md
 templates/

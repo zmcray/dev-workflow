@@ -12,6 +12,8 @@ SKILL_DIR="$ROOT/factory/skills/wizard"
 LINT="$SKILL_DIR/lint.mjs"
 FIX="$SKILL_DIR/lint-fixtures"
 FAILS=0
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
 ok() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
 # has NAME TEXT REGEX (extended regex, case-sensitive); text reaches grep as a here-string
@@ -27,6 +29,7 @@ lint() { OUT=$(node "$LINT" "$@" 2>&1); RC=$?; }
 lint "$FIX/fail-paste-query.sh"
 is "a paste-a-query stage fails the lint" "$RC" "1"
 has "it names the stage" "$OUT" 'stage 2 "Check the stamp row": paste-a-query'
+has "pasted SQL makes a read-back stage a query hand-off" "$OUT" 'stage 3 "Check the count": paste-a-query'
 lacks "the vendor-key stage before it passes" "$OUT" 'stage 1 '
 
 # ── confirm-a-fact ──
@@ -47,6 +50,19 @@ lacks "the sign-in stage passes" "$OUT" 'stage 1 '
 lint "$FIX/pass-hands.sh"
 is "a wizard of hands stages passes" "$RC" "0"
 lacks "no stage of it is named" "$OUT" 'stage [0-9]+ '
+lint "$FIX/pass-hands-edge.sh"
+is "hands stages that only look like agent work pass" "$RC" "0"
+lacks "no stage of them is named" "$OUT" 'stage [0-9]+ '
+cp "$FIX/pass-hands-edge.sh" "$TMP/renamed-copy.sh"
+lint "$TMP/renamed-copy.sh"
+is "a wizard that runs another wizard file fails, even a copy of this one" "$RC" "1"
+has "the copy's run line is named" "$OUT" 'stage 7 "Sign in to the vendor CLI": run-another-wizard'
+lint "$FIX/pass-warnings.sh"
+is "warnings, a phone check and comments pass" "$RC" "0"
+lacks "no stage of it is named either" "$OUT" 'stage [0-9]+ '
+lint "$ROOT/scripts/wizard-lint.test.sh"
+is "a script with no stages passes" "$RC" "0"
+has "it says there was nothing to lint" "$OUT" 'no stage\(\) calls found'
 lint "$SKILL_DIR/template.sh"
 is "the skill's own template passes" "$RC" "0"
 
