@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-claude-hooks-'))
 const STOP = '"$HOME/Developer/dev-workflow/hooks/stop-fast-check.sh"'
 const PRE = '"$HOME/Developer/dev-workflow/hooks/pretooluse-date-last.sh"'
+const GUARD = '"$HOME/Developer/dev-workflow/hooks/pretooluse-client-guard.sh"'
 // Claude Code's default command-hook timeout is 600 s and a killed Stop hook lets the stop through, so the
 // entry carries an explicit timeout comfortably above the hook's own budget: budget + 30 s.
 const BUDGET = JSON.parse(fs.readFileSync(path.join(path.dirname(process.env.SCRIPT), '..', 'config', 'fast-checks.json'), 'utf8')).budget_seconds
@@ -20,9 +21,10 @@ const backups = dir => fs.readdirSync(dir).filter(f => f.startsWith('settings.ba
 const ours = settings => ({
   stop: settings.hooks.Stop.flatMap(g => g.hooks).filter(h => h.command === STOP),
   pre: settings.hooks.PreToolUse.filter(g => g.matcher === 'Write|Edit|MultiEdit').flatMap(g => g.hooks).filter(h => h.command === PRE),
+  guard: settings.hooks.PreToolUse.filter(g => g.matcher === 'Bash|mcp__.*').flatMap(g => g.hooks).filter(h => h.command === GUARD),
 })
 try {
-  // An empty file becomes a settings file with just the two hooks; nothing to back up but the empty file.
+  // An empty file becomes a settings file with just the three hooks; nothing to back up but the empty file.
   const empty = path.join(root, 'empty', 'settings.json')
   fs.mkdirSync(path.dirname(empty))
   fs.writeFileSync(empty, '')
@@ -32,7 +34,10 @@ try {
   assert.deepEqual(s, {
     hooks: {
       Stop: [{ hooks: [{ type: 'command', command: STOP, timeout: TIMEOUT }] }],
-      PreToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: PRE }] }],
+      PreToolUse: [
+        { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: PRE }] },
+        { matcher: 'Bash|mcp__.*', hooks: [{ type: 'command', command: GUARD }] },
+      ],
     },
   })
   assert.equal(backups(path.dirname(empty)).length, 1, 'a backup is written before any change')
@@ -66,7 +71,7 @@ try {
   const strip = settings => {
     const copy = structuredClone(settings)
     copy.hooks.Stop = copy.hooks.Stop.filter(g => !g.hooks.some(h => h.command === STOP))
-    copy.hooks.PreToolUse = copy.hooks.PreToolUse.map(g => ({ ...g, hooks: g.hooks.filter(h => h.command !== PRE) })).filter(g => g.hooks.length)
+    copy.hooks.PreToolUse = copy.hooks.PreToolUse.map(g => ({ ...g, hooks: g.hooks.filter(h => h.command !== PRE && h.command !== GUARD) })).filter(g => g.hooks.length)
     return copy
   }
   assert.deepEqual(strip(s), before, 'everything that was there is still there, unchanged')
@@ -74,6 +79,7 @@ try {
   assert.equal(ours(s).stop.length, 1)
   assert.equal(ours(s).stop[0].timeout, TIMEOUT, 'a new Stop entry carries the timeout')
   assert.equal(ours(s).pre.length, 1)
+  assert.equal(ours(s).guard.length, 1, 'the client guard is added once')
   const [backup] = backups(path.dirname(full))
   assert.match(backup, /^settings\.backup-.*\d{4}-\d{2}-\d{2}.*\.json$/, 'the backup name carries a timestamp')
   assert.doesNotMatch(backup, /^\d{4}-\d{2}-\d{2}/, 'the date is not first')
@@ -107,7 +113,7 @@ try {
   fs.mkdirSync(path.dirname(old))
   const oldText = JSON.stringify({ hooks: {
     Stop: [{ hooks: [{ type: 'command', command: 'say done' }, { type: 'command', command: STOP }] }],
-    PreToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: PRE }] }],
+    PreToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: PRE }] }, { matcher: 'Bash|mcp__.*', hooks: [{ type: 'command', command: GUARD }] }],
   } })
   fs.writeFileSync(old, oldText)
   r = run(old, '--dry-run')
@@ -126,7 +132,7 @@ try {
   fs.mkdirSync(path.dirname(big))
   fs.writeFileSync(big, JSON.stringify({ hooks: {
     Stop: [{ hooks: [{ type: 'command', command: STOP, timeout: 300 }] }],
-    PreToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: PRE }] }],
+    PreToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: PRE }] }, { matcher: 'Bash|mcp__.*', hooks: [{ type: 'command', command: GUARD }] }],
   } }))
   r = run(big)
   assert.equal(r.status, 0, r.stderr)

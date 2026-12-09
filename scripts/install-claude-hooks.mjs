@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Merges the two machine-wide hooks into Claude Code's user settings, leaving everything else as it is:
+// Merges the three machine-wide hooks into Claude Code's user settings, leaving everything else as it is:
 //   Stop        → hooks/stop-fast-check.sh (each repo's fast check from config/fast-checks.json)
 //   PreToolUse  → hooks/pretooluse-date-last.sh, matcher Write|Edit|MultiEdit
+//   PreToolUse  → hooks/pretooluse-client-guard.sh, matcher Bash|mcp__.*  (refuses McRay Group Well writes from client places)
 // The Stop entry carries an explicit timeout of the hook's budget + 30 s: Claude Code's default for a command
 // hook is 600 s, and a hook it kills at its timeout renders no decision, so the stop goes through
 // (https://code.claude.com/docs/en/hooks). An existing entry without it (or with a smaller one) gets it.
-// Idempotent: a no-op when both are present. Writes a timestamped backup next to the file before any change.
+// Idempotent: a no-op when all are present. Writes a timestamped backup next to the file before any change.
 // Aborts without writing when the file is not valid JSON or its hooks are not the expected shape.
 //
 //   node scripts/install-claude-hooks.mjs [--settings <path>] [--dry-run]
@@ -23,6 +24,7 @@ export const STOP_TIMEOUT = budget + 30
 export const WANTED = [
   { event: 'Stop', matcher: undefined, command: `"${HOOKS}/stop-fast-check.sh"`, timeout: STOP_TIMEOUT, label: 'Stop hook (stop-fast-check.sh)' },
   { event: 'PreToolUse', matcher: 'Write|Edit|MultiEdit', command: `"${HOOKS}/pretooluse-date-last.sh"`, label: 'PreToolUse hook (pretooluse-date-last.sh)' },
+  { event: 'PreToolUse', matcher: 'Bash|mcp__.*', command: `"${HOOKS}/pretooluse-client-guard.sh"`, label: 'PreToolUse hook (pretooluse-client-guard.sh)' },
 ]
 
 const fail = message => { const e = new Error(message); e.exit = 1; throw e }
