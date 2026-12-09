@@ -11,10 +11,11 @@ Claude Code hooks, installed once per Mac into `~/.claude/settings.json`. All ru
 ## The client guard
 
 - Fast path: the raw input is searched for the Well's ref first; no ref means exit 0 at once, with no JSON parse, node or git. It sees every Bash and connector call, so this is the whole cost for nearly all of them.
-- A write is the connector's `execute_sql` with anything but plain `select` statements, its migration, edge-function, branch, project and notebook tools, a `supabase` or `psql` command, or `apply.sh`, that names the ref. A SQL read is `select` statements only, with no `into`, locking, `set` and the like; anything doubtful counts as a write. Other connectors and commands that merely mention the ref (grep, git commit) pass.
+- Bash naming the ref is a write unless every command in it is a plain read tool (grep, cat, git, and the like) with no substitution or redirect. A connector tool is a write unless its name starts `list_` or `get_` (or is a known read) or it is `execute_sql` of plain selects with no function outside a short safe list.
+- (Detail) A write is the connector's `execute_sql` with anything but plain `select` statements, its migration, edge-function, branch, project and notebook tools, a `supabase` or `psql` command, or `apply.sh`, that names the ref. A SQL read is `select` statements only, with no `into`, locking, `set` and the like; anything doubtful counts as a write. Other connectors and commands that merely mention the ref (grep, git commit) pass.
 - Fails closed for a call that names the ref: an unreadable payload, a missing or unreadable `cwd`, or unreadable remotes exit 2. Exit 2 with a one-line reason on stderr is the block.
 - Names no client: the folder test is the `10_Clients` path and the repo test is the org. `hooks/pretooluse-client-guard.test.sh` greps the hook and itself for the folder names under the real `10_Clients`.
-- Not covered: cloud routines and claude.ai chats run no hooks, and a `cd` into a client folder inside one command does not change the session's folder.
+- Not covered: a `supabase` command that reaches the Well through a linked project without naming the ref; cloud routines and claude.ai chats run no hooks, and a `cd` into a client folder inside one command does not change the session's folder.
 
 ## The Stop hook
 
