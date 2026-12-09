@@ -36,6 +36,7 @@ You are briefing a busy executive, not a fellow engineer. He has seconds, not mi
   - **Nothing needed from you.** (use alone, only when both above are empty)
 
 ## Do the work before you ask for it
+- This section and the next apply the ask ladder. Its one full copy is `~/Developer/dev-workflow/rules/asks.md`.
 - Anything that fails the four-way test above is your job. Do it before you reply.
 - Never list a command you could have run, a check you could have made, a file you could have read, or a page you could have opened.
 - "Review this" and "verify that" are not actions for him. Check it yourself and report what you found.

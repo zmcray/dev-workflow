@@ -31,6 +31,12 @@ Hard rules for every session in every harness. Procedures live in `~/Developer/d
 - Test-first on `flow:design` and `flow:standard`: the failing test comes before the code.
 - **Escalation list:** auth, sessions, tokens, RLS or grants, migrations, deletion or export, payments, outbound fetch. A diff touching one gets the full `flow:design` review and lands in its own PR.
 
+### Asks
+
+- **The ask ladder** binds every session, day or night: `~/Developer/dev-workflow/rules/asks.md` is the one full copy. Read it before filing a card, a to-do, a wizard or an "Action needed" line.
+- Do it when it is inside the ask and easy to undo. Work that needs a yes is asked once, in the chat, in one batch with the recommendation first. With nobody there, do everything up to the yes, then file one card.
+- A card only when it passes the four-way test (his hands on a device, a secret or sign-in in his name, his money, a product judgment only he can make); a card whose steps are copy a prompt or run a command is agent work. A wizard only for the stages that survive the cut.
+
 ### Linear basics
 
 - Linear, Mcraygroup team, is the audit trail: move status as work moves, comment plan and review summaries, link the PR. Every residual or follow-up is filed there.
