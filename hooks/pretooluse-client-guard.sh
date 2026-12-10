@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook (matcher Bash|mcp__.*), installed once per Mac. Refuses a WRITE to the McRay Group Well
+# PreToolUse hook (matcher Bash|mcp__.*), installed once per Mac. Refuses a WRITE to the Personal Well
 # (project ref below) when the session sits in a client place:
 #   - a working folder under ~/Documents/Work/10_Clients/, or
 #   - a git repo with a remote in the Absorption-Lab GitHub organization.
@@ -22,7 +22,7 @@ const { spawnSync } = require('node:child_process')
 const block = why => { process.stderr.write(`Blocked: ${why}\n`); process.exit(2) }
 let p
 try { p = JSON.parse(fs.readFileSync(0, 'utf8')) } catch { p = null }
-if (!p || typeof p !== 'object' || Array.isArray(p)) block('the McRay Group Well is named in a tool call this hook cannot read; refusing.')
+if (!p || typeof p !== 'object' || Array.isArray(p)) block('the Personal Well is named in a tool call this hook cannot read; refusing.')
 
 const tool = String(p.tool_name ?? '')
 const input = p.tool_input && typeof p.tool_input === 'object' ? p.tool_input : {}
@@ -103,29 +103,29 @@ if (!write) process.exit(0)
 
 // Where is the session?
 const cwd = p.cwd
-if (typeof cwd !== 'string' || !cwd) block('the McRay Group Well is being written to and the session folder is unknown; refusing.')
+if (typeof cwd !== 'string' || !cwd) block('the Personal Well is being written to and the session folder is unknown; refusing.')
 let real
-try { real = fs.realpathSync(cwd); if (!fs.statSync(real).isDirectory()) throw 0 } catch { block(`the McRay Group Well is being written to and the session folder (${cwd}) cannot be read; refusing.`) }
+try { real = fs.realpathSync(cwd); if (!fs.statSync(real).isDirectory()) throw 0 } catch { block(`the Personal Well is being written to and the session folder (${cwd}) cannot be read; refusing.`) }
 const home = process.env.HOME || require('node:os').homedir()
 let clients
 try { clients = fs.realpathSync(path.join(home, 'Documents', 'Work', '10_Clients')) } catch { clients = path.join(home, 'Documents', 'Work', '10_Clients') }
 const under = (child, parent) => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)) }
 const lc = x => x.toLowerCase()
 if (under(lc(real), lc(clients)) || under(lc(cwd), lc(path.join(home, 'Documents', 'Work', '10_Clients')))) {
-  block('writes to the McRay Group Well are not allowed from a client folder; use a McRay Group session.')
+  block('writes to the Personal Well are not allowed from a client folder; use a session outside client folders and repos.')
 }
 const inside = spawnSync('git', ['-C', real, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' })
 if (inside.status !== 0) {
   if (/not a git repository/i.test(inside.stderr)) process.exit(0) // not a repo: not a client repo
-  block('the McRay Group Well is being written to and git cannot say whether this folder is a client repo; refusing.')
+  block('the Personal Well is being written to and git cannot say whether this folder is a client repo; refusing.')
 }
 const remotes = spawnSync('git', ['-C', real, 'remote', '-v'], { encoding: 'utf8' })
-if (remotes.status !== 0) block('the McRay Group Well is being written to and this repo\'s remotes cannot be read; refusing.')
+if (remotes.status !== 0) block('the Personal Well is being written to and this repo\'s remotes cannot be read; refusing.')
 if (/(?:@[^\s:\/]+[:\/]|:\/\/[^\s\/]+\/)absorption-lab\//i.test(remotes.stdout)) {
-  block('writes to the McRay Group Well are not allowed from a client repo; use a McRay Group session.')
+  block('writes to the Personal Well are not allowed from a client repo; use a session outside client folders and repos.')
 }
 process.exit(0)
 NODE
-command -v node >/dev/null 2>&1 || { echo "Blocked: node is missing, so the McRay Group Well guard cannot run; refusing." >&2; exit 2; }
+command -v node >/dev/null 2>&1 || { echo "Blocked: node is missing, so the Personal Well guard cannot run; refusing." >&2; exit 2; }
 printf '%s' "$payload" | node -e "$SCRIPT"
 exit $?

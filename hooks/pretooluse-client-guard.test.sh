@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests hooks/pretooluse-client-guard.sh: writes to the McRay Group Well are refused from client places
+# Tests hooks/pretooluse-client-guard.sh: writes to the Personal Well are refused from client places
 # (a folder under ~/Documents/Work/10_Clients/, a git repo with a remote in the Absorption-Lab org), and
 # everything else passes. HOME is a temp dir, so the folder names below are invented.
 set -euo pipefail
