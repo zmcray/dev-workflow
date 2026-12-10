@@ -2,7 +2,7 @@
 // Merges the three machine-wide hooks into Claude Code's user settings, leaving everything else as it is:
 //   Stop        → hooks/stop-fast-check.sh (each repo's fast check from config/fast-checks.json)
 //   PreToolUse  → hooks/pretooluse-date-last.sh, matcher Write|Edit|MultiEdit
-//   PreToolUse  → hooks/pretooluse-client-guard.sh, matcher Bash|mcp__.*  (refuses McRay Group Well writes from client places)
+//   PreToolUse  → hooks/pretooluse-client-guard.sh, matcher Bash|mcp__.*  (refuses Personal Well writes from client places)
 // The Stop entry carries an explicit timeout of the hook's budget + 30 s: Claude Code's default for a command
 // hook is 600 s, and a hook it kills at its timeout renders no decision, so the stop goes through
 // (https://code.claude.com/docs/en/hooks). An existing entry without it (or with a smaller one) gets it.

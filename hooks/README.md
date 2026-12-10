@@ -6,7 +6,7 @@ Claude Code hooks, installed once per Mac into `~/.claude/settings.json`. All ru
 |---|---|---|
 | `stop-fast-check.sh` | `Stop` | When an agent tries to end its turn, runs the repo's fast check from `config/fast-checks.json`. Exit 2 blocks the turn end and hands the failure back to the agent. |
 | `pretooluse-date-last.sh` | `PreToolUse`, matcher `Write\|Edit\|MultiEdit` | Blocks a Write that creates a new date-first file, and a Write or Edit to a `*.pbxproj` in a repo whose root has `project.yml` (XcodeGen generates it: edit `project.yml` and regenerate). |
-| `pretooluse-client-guard.sh` | `PreToolUse`, matcher `Bash\|mcp__.*` | Refuses a write to the McRay Group Well (a call whose input names its project ref) when the session's folder is under `~/Documents/Work/10_Clients/` or inside a git repo with a remote in the Absorption-Lab GitHub org. Reads pass. See below. |
+| `pretooluse-client-guard.sh` | `PreToolUse`, matcher `Bash\|mcp__.*` | Refuses a write to the Personal Well (a call whose input names its project ref) when the session's folder is under `~/Documents/Work/10_Clients/` or inside a git repo with a remote in the Absorption-Lab GitHub org. Reads pass. See below. |
 
 ## The client guard
 
