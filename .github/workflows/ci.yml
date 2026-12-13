@@ -35,6 +35,7 @@ jobs:
       - run: bash scripts/factory-asks.test.sh
       - run: bash templates/vercel-ignore.test.sh
       - run: bash scripts/agent-check-rule.test.sh
+      - run: python3 scripts/gauntlet.test.py
       - run: bash scripts/decision-batch-rule.test.sh
       - run: bash scripts/caspian-client-red-team-rule.test.sh
       - run: bash scripts/wizard-bar-rule.test.sh
