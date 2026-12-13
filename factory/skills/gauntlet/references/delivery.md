@@ -1,0 +1,11 @@
+# Scope and handoff
+
+Locate the project's workflow, plan and current owner. In the shared workflow consult the relevant rules in `~/Developer/dev-workflow/rules/` including delegation, build, asks, linear, design, chunks and goal-runs as applicable. Read the current packet and dispatch rules instead of copying eligibility logic into the scorecard.
+
+1. Match the failure to a project, outcome, affected surface and acceptance case. Reconcile both open and completed work, active branches, PRs and recent Factory ledgers. If another run owns it, observe or coordinate. Recheck immediately before any write. Do not duplicate work on resume.
+2. Propose one handoff with the reproduction, expected result, evidence, protected regressions and scope. Reuse an approved packet when the fix fits. Route novel product scope through strategy, interactions through the design gate, and implementation through normal planning and packets. An evaluation alone never grants build readiness, budget, a migration approval or a release exception.
+3. For an authorized focused build use the existing named-objective goal workflow or its native equivalent. Limit the objective to the approved work and respect dependencies, file fences, tests, ownership, human gates, landing groups and CI. Keep one writer per scope and one landing sequence. Never split a group to fit a budget. Carry out independent comparison before landing when the workflow permits. Do not repeat code review councils.
+4. Whole-project Factory is a separate, explicitly requested operation. It may prepare unrelated work. Never call it as a shortcut for a single finding. For an overnight handoff leave eligible work to the normal dispatcher. Read its ledger and verify actual deployed behavior at the next comparison.
+5. With no shared workflow, use the repo's authorized build and review process. With no authority to write, return a proposed handoff only. Use isolated copies for experiments. Never treat a candidate as shipped or merge a prototype implicitly.
+
+On resume, compare the last recorded candidate, current revision, open work and deployed revision. Stale evidence belongs to the old revision. Reproduce affected checks, avoid duplicate writes and continue only within the remaining budget. An unresolved external step stays blocked with one precise next action.
