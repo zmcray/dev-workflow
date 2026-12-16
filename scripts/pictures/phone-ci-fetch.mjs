@@ -10,7 +10,10 @@
 // It finds the default branch's run of the block's iPhone workflow for the merge commit and
 // the nearest earlier successful run that uploaded a screenshot set, downloads only those
 // two sets with gh, takes the named PNG files and records them as before and after pictures
-// (source ci_screenshots) through lib/manifest.mjs.
+// (source ci_screenshots) through lib/manifest.mjs. The product's full suite no longer runs
+// on every push, so a merge commit may have no run of its own. Its after set then comes from
+// the earliest successful default-branch scheduled or dispatched run of that workflow whose
+// head commit contains the merge commit; merges in one window share that run's set.
 //
 // NAMES. A screenshot's name is its file name with the trailing run of `.png` removed, then
 // CI's `_<n>_<UUID>` suffix, then any trailing `.png` again; names compare in any letter
@@ -22,13 +25,22 @@
 //     screenshots: [{ name, status, after, before, before_key_ignored? }], seconds }
 //   { ok: false, code, message, retryable, seconds, reason?, conclusion?, run_id?,
 //     run_latest_attempt?, call?, passed_over? }
+// after and before: { run_id, run_latest_attempt, commit (the run's head commit), artifact,
+// started_at, ignored_files? }; before may be null, or carry unreadable. An after from a
+// later run that contains the merge commit adds event (schedule or workflow_dispatch) and
+// contains_merge: true, its pictures' details carry contains_merge: true, and
+// passed_over.after counts the runs passed over on the way (empty for a run of the merge
+// commit itself).
 // A shot's status: pair, after_only, screenshot_missing, ambiguous, unreadable.
 // A before that is not a picture gives its reason: not_named, new_screen, launch (with the
 // merge commit's first parent; the caller may know a better commit for a group pull
 // request), no_earlier_set, search_capped, earlier_missing (the --before-of name is not in
 // the earlier set), earlier_ambiguous, before_unreadable (with the library's code).
-// ci_pending reasons: no_run, in_progress, not_success (with the run's `conclusion`),
-// no_set_yet. ci_unavailable reasons: too_old, job_skipped, job_not_found, no_set.
+// ci_pending reasons: no_run (no run of the merge commit, and no later scheduled or
+// dispatched run that contains it, yet), in_progress, not_success (with the run's
+// `conclusion`), no_set_yet (also when the earliest later run that contains the merge commit
+// finished under 10 minutes ago). ci_unavailable reasons: too_old, job_skipped,
+// job_not_found, no_set.
 // Retryable codes (retryable: true; try again later): ci_pending, gh_failed, gh_auth,
 // gh_timeout, gh_bad_output, timeout, no_gh, interrupted, disk_full. Every other code is
 // permanent for that call.
@@ -52,9 +64,14 @@
 //   - Which runs: a run counts only when its repo is this one, its branch is the default
 //     branch, its workflow file is the block's, its event is push, schedule or
 //     workflow_dispatch, and its head commit is the merge commit (after) or a strict ancestor
-//     of it (before). Ancestry is one local `git rev-list --topo-order` of the merge commit;
-//     earlier runs are tried nearest ancestor first (fewest commits away in that list; the
-//     run's start time only breaks a tie between runs of one commit). The API's filters only
+//     of it (before). Only when no run of the merge commit itself has that shape, and the
+//     merge commit is under 7 days old (else too_old, as before), a schedule or
+//     workflow_dispatch run (not push) whose head commit has the merge commit as a strict
+//     ancestor gives the after: the earliest by creation time that succeeded and holds a set.
+//     Ancestry is local: one `git rev-list --topo-order` of the merge commit for the before,
+//     and one `git merge-base --is-ancestor` per head commit for a later after. Earlier runs
+//     are tried nearest ancestor first (fewest commits away in that list; the run's start
+//     time only breaks a tie between runs of one commit). The API's filters only
 //     narrow the lists; every field is checked again here. The tool fetches nothing from git:
 //     a run whose head commit is not known locally is passed over, and the result counts
 //     what was passed over and why. The pictures block is read from the default branch
@@ -65,7 +82,10 @@
 //     since gh could download either.
 //   - The before search reads up to 3 pages of 100 runs created before the after run, and
 //     the artifact lists of up to 60 candidates. Ending at either cap without a set gives
-//     search_capped, not no_earlier_set.
+//     search_capped, not no_earlier_set. The later-run search reads up to 3 pages of 100
+//     successful runs created since the day before the merge commit's date (8 days back at
+//     most), and the artifact lists of up to 60 candidates, earliest first; ending at a cap
+//     is named in passed_over's capped_by.
 //   - Downloads are untrusted data. Before a set is downloaded, its size from the API must be
 //     at most 256 MB. Each set goes into its own new empty folder, gh's TMPDIR is a folder of
 //     the work folder, and while gh runs the folder is watched: past 512 MB or 2000 entries
@@ -135,6 +155,9 @@ const SET_SETTLE_MS = 10 * 60_000
 // (the pid may have been reused).
 const STALE_SLACK_MS = 60 * 60_000
 const EVENTS = new Set(['push', 'schedule', 'workflow_dispatch'])
+// A later run that contains a merge commit with no run of its own: a scheduled or dispatched
+// run only. The product's full suite no longer runs on every push.
+const LATER_EVENTS = new Set(['schedule', 'workflow_dispatch'])
 const WORK_DIR = /^phone-ci-fetch-[A-Za-z0-9]{6}$/
 const OWNER = 'owner.json'
 // A work folder with no owner file is left a day, in case its fetch is still starting.
@@ -302,6 +325,51 @@ function pickSet(artifacts, re) {
 
 const runFacts = run => ({ run_id: run.id, run_latest_attempt: run.attempt })
 
+// The reason a later run cannot give a merge commit's after set, or null. The repo's
+// ancestry check runs last, once per head commit (memo).
+function laterReason(run, ctx, known, now, memo) {
+  const shape = shapeReason(run, ctx)
+  if (shape) return shape
+  if (!LATER_EVENTS.has(run.event)) return 'other_event'
+  if (run.status !== 'completed' || run.conclusion !== 'success') return 'not_success'
+  if (!known.has(run.head_sha)) return 'unknown_commit'
+  if (now - startedMs(run) > CI_SET_RETENTION_MS) return 'too_old'
+  if (!memo.has(run.head_sha)) memo.set(run.head_sha, isAncestor(ctx.repoDir, ctx.merge, run.head_sha, ctx.env))
+  return memo.get(run.head_sha) ? null : 'not_descendant'
+}
+
+// A merge commit with no run of its own: the earliest successful default-branch scheduled or
+// dispatched run whose head commit has the merge commit as a strict ancestor, and that holds
+// a set. Merges in one window share it. Counts what it passes over into `passed`.
+async function findLater({ client, ctx, ip, re, now, passed }) {
+  const t = commitTimeMs(ctx.repoDir, ctx.merge, ctx.env)
+  const since = new Date(Math.max(t ?? 0, now - CI_SET_RETENTION_MS) - DAY_MS).toISOString().slice(0, 10)
+  const listed = await client.listRuns({ workflow: ip.workflow, branch: ctx.branch, since })
+  if (listed.capped) passed.capped_by = 'run_pages'
+  const runs = listed.runs.filter(r => r.head_sha !== ctx.merge)
+  const known = knownCommits(ctx.repoDir, [...new Set(runs.map(r => r.head_sha))], ctx.env)
+  const memo = new Map()
+  const candidates = []
+  for (const run of runs) {
+    const why = laterReason(run, ctx, known, now, memo)
+    if (why) count(passed, why)
+    else candidates.push(run)
+  }
+  candidates.sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at) || x.id - y.id)
+  for (const [i, run] of candidates.entries()) {
+    if (i === MAX_BEFORE_RUNS) { passed.capped_by = 'artifact_lists'; break }
+    const set = pickSet(await client.runArtifacts(run.id), re)
+    if (set.ambiguous) throw refuse('ambiguous_set', `ambiguous_set: run ${run.id} holds two live artifacts named ${set.art.name}; gh could download either`, runFacts(run))
+    if (set.art) return { run, art: set.art, passed, later: true }
+    if (set.expired) { count(passed, 'too_old'); continue }
+    // The earliest run may still list its set: wait for it, rather than take a later one.
+    if (now - Date.parse(run.updated_at ?? run.started_at) < SET_SETTLE_MS)
+      throw refuse('ci_pending', `ci_pending: run ${run.id}, the earliest later run that contains the merge commit, finished under ${SET_SETTLE_MS / 60_000} minutes ago and lists no set yet`, { reason: 'no_set_yet', ...runFacts(run), passed_over: passed })
+    count(passed, 'no_set')
+  }
+  return null
+}
+
 async function findAfter({ client, ctx, ip, re, now }) {
   const passed = {}
   const runs = []
@@ -315,7 +383,9 @@ async function findAfter({ client, ctx, ip, re, now }) {
     const t = commitTimeMs(ctx.repoDir, ctx.merge, ctx.env)
     if (t !== null && now - t > CI_SET_RETENTION_MS)
       throw refuse('ci_unavailable', 'ci_unavailable: no CI run for the merge commit, and it is over 7 days old: its sets are gone', { reason: 'too_old', passed_over: passed })
-    throw refuse('ci_pending', 'ci_pending: no CI run of the iPhone workflow for the merge commit yet; try again later', { reason: 'no_run', passed_over: passed })
+    const later = await findLater({ client, ctx, ip, re, now, passed })
+    if (later) return later
+    throw refuse('ci_pending', 'ci_pending: no CI run of the iPhone workflow for the merge commit, nor a later scheduled or dispatched run that contains it, yet; try again later', { reason: 'no_run', passed_over: passed })
   }
   const seen = {}
   const jobOf = async run => (await client.runJobs(run.id)).find(j => j.name === ip.job)
@@ -360,11 +430,12 @@ function beforeReason(run, ctx, order, known, now) {
   return null
 }
 
-async function findBefore({ client, ctx, ip, re, now, until }) {
+async function findBefore({ client, ctx, ip, re, now, until, afterId }) {
   const passed = {}
   const since = new Date(now - CI_SET_RETENTION_MS - DAY_MS).toISOString().slice(0, 10)
   const listed = await client.listRuns({ workflow: ip.workflow, branch: ctx.branch, since, until })
-  const runs = listed.runs.filter(r => r.head_sha !== ctx.merge)
+  // A later after run is not counted as a before passed over.
+  const runs = listed.runs.filter(r => r.head_sha !== ctx.merge && r.id !== afterId)
   const order = ancestry(ctx.repoDir, ctx.merge, ctx.env)
   const known = knownCommits(ctx.repoDir, [...new Set(runs.map(r => r.head_sha).filter(s => !order.has(s)))], ctx.env)
   const candidates = []
@@ -623,7 +694,7 @@ async function fetchPictures(argv, { cwd, env, github, stderr, limits, now, star
   const ctx = { repoDir, env, repo, merge, branch: branch.name, workflow: ip.workflow }
 
   const after = await findAfter({ client, ctx, ip, re, now })
-  const before = await findBefore({ client, ctx, ip, re, now, until: after.run.created_at })
+  const before = await findBefore({ client, ctx, ip, re, now, until: after.run.created_at, afterId: after.run.id })
   if (before.capped) before.passed.capped_by = before.capped
   if (after.art.size > MAX_SET_BYTES)
     throw refuse('set_too_large', `set_too_large: ${after.art.name} is ${after.art.size} bytes; ${MAX_SET_BYTES} at most`, runFacts(after.run))
@@ -663,7 +734,7 @@ async function fetchPictures(argv, { cwd, env, github, stderr, limits, now, star
         beforeState = { reason: 'before_unreadable', code: e.code }
       }
     }
-    return record({ o, ip, A, B, beforeState, beforePick: before, earlier, config, repo, merge, launchCommit: firstParent(repoDir, merge, env) })
+    return record({ o, ip, A, B, beforeState, beforePick: before, afterPick: after, earlier, config, repo, merge, launchCommit: firstParent(repoDir, merge, env) })
   } finally {
     try {
       fs.rmSync(work, { recursive: true, force: true })
@@ -689,7 +760,7 @@ function checkHits(set, names) {
   }
 }
 
-function record({ o, ip, A, B, beforeState, beforePick, earlier, config, repo, merge, launchCommit }) {
+function record({ o, ip, A, B, beforeState, beforePick, afterPick, earlier, config, repo, merge, launchCommit }) {
   const device = `${ip.device_type}, ${ip.runtime}`
   const names = [...o.shots, ...[...o.beforeOf.values()].filter(v => v !== 'launch' && v !== 'none')]
   checkHits(A, names)
@@ -715,7 +786,8 @@ function record({ o, ip, A, B, beforeState, beforePick, earlier, config, repo, m
       device,
       details: {
         side, screenshot: shot, merge_commit: merge, run_id: run.id, run_latest_attempt: run.attempt, artifact: set.art.name,
-        workflow: ip.workflow, clock_from: 'run_started_at', device_from: 'pictures_block', ...more,
+        workflow: ip.workflow, clock_from: 'run_started_at', device_from: 'pictures_block',
+        ...(side === 'after' && afterPick.later ? { contains_merge: true } : {}), ...more,
         ...(SAFE_FILE.test(hit.file) ? { file: hit.file } : {}),
       },
     }
@@ -756,11 +828,14 @@ function record({ o, ip, A, B, beforeState, beforePick, earlier, config, repo, m
     merge_commit: merge,
     dir: recorded ? recorded.dir : null,
     device,
-    after: { ...facts(A.run, A.art), ...(A.ignored ? { ignored_files: A.ignored } : {}) },
+    after: {
+      ...facts(A.run, A.art), ...(A.ignored ? { ignored_files: A.ignored } : {}),
+      ...(afterPick.later ? { event: A.run.event, contains_merge: true } : {}),
+    },
     before: B
       ? { ...facts(B.run, B.art), ...(B.ignored ? { ignored_files: B.ignored } : {}) }
       : beforePick.run && beforePick.art ? { ...facts(beforePick.run, beforePick.art), unreadable: beforeState.code } : null,
-    passed_over: { after: {}, before: beforePick.passed },
+    passed_over: { after: afterPick.later ? afterPick.passed : {}, before: beforePick.passed },
     screenshots,
   }
 }

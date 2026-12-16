@@ -750,6 +750,91 @@ await test('no run for a recent merge commit yet: ci_pending (no_run)', async ()
   assert.equal(res.reason, 'no_run')
 })
 
+// ---------- a merge with no run of its own: a later run that contains it ----------
+
+// The full suite no longer runs on every push, so many merges have no run. Here the merge is
+// c3 and c4 landed after it.
+const atC3 = (extra = []) => ['--commit', repo.c[3], '--shot', 'Home-Screen', ...extra, '--out', freshOut()]
+const withSets = (runs, all = runs) => ({
+  runs: all,
+  artifacts: Object.fromEntries(runs.map(x => [x.id, [art(x)]])),
+  sets: Object.fromEntries(runs.map(x => [art(x).name, { [shotFile('Home-Screen')]: png(`home ${x.id}`) }])),
+})
+
+await test('no run of the merge commit: the after set is the earliest later scheduled or dispatched run that contains it', async () => {
+  const merge = repo.c[3]
+  const dispatched = ciRun(repo.c[4], { event: 'workflow_dispatch', hours: 3 })
+  const scheduled = ciRun(repo.c[4], { event: 'schedule', hours: 1 })
+  // Earlier still, but it uploaded no set: passed over for the next.
+  const noSet = ciRun(repo.c[4], { event: 'schedule', hours: 4 })
+  const before = ciRun(repo.c[2], { event: 'schedule', hours: 30 })
+  const decoys = [
+    ciRun(repo.c[4], { event: 'push', hours: 6 }),
+    ciRun(repo.c[4], { event: 'workflow_dispatch', hours: 6, head_branch: 'feature-x' }),
+    ciRun(repo.c[4], { event: 'workflow_dispatch', hours: 6, conclusion: 'failure' }),
+    ciRun(repo.s1, { event: 'workflow_dispatch', hours: 6 }),
+    ciRun(UNKNOWN, { event: 'schedule', hours: 6 }),
+  ]
+  const world = withSets([dispatched, scheduled, before, ...decoys], [scheduled, dispatched, noSet, before, ...decoys])
+  const out = freshOut()
+  const r = await fetchWith(world, ['--commit', merge, '--shot', 'Home-Screen', '--out', out])
+  const res = ok(r)
+  assert.equal(res.merge_commit, merge)
+  // The run is recorded: its id, its event, its own head commit, and that it contains the merge.
+  assert.deepEqual(res.after, { run_id: dispatched.id, run_latest_attempt: 1, commit: repo.c[4], artifact: art(dispatched).name, started_at: dispatched.started_at, event: 'workflow_dispatch', contains_merge: true })
+  // not_descendant: the side commit's run, and the before run of c2.
+  assert.deepEqual(res.passed_over.after, { no_set: 1, other_event: 1, other_branch: 1, not_success: 1, not_descendant: 2, unknown_commit: 1 })
+  // The before is still the nearest ancestor of the merge itself.
+  assert.equal(res.before.run_id, before.id)
+  assert.deepEqual(downloads(r.calls).map(c => c.runId).sort(), [dispatched.id, before.id].sort())
+  const s = shotIn(res, 'Home-Screen')
+  assert.equal(s.status, 'pair')
+  assert.equal(s.after.run_id, dispatched.id)
+  assert.equal(s.after.commit, repo.c[4])
+  assert.equal(s.before.commit, repo.c[2])
+  const a = readRun(out).pictures.find(p => p.details.side === 'after')
+  assert.equal(a.commit, repo.c[4])
+  assert.equal(a.details.merge_commit, merge)
+  assert.equal(a.details.run_id, dispatched.id)
+  assert.equal(a.details.contains_merge, true)
+  // Three lists: the merge commit's own runs, the successful runs since it, then the before.
+  const lists = r.calls.filter(c => c.fn === 'listRuns').map(c => c.q)
+  assert.equal(lists.length, 3)
+  assert.equal(lists[0].headSha, merge)
+  assert.equal(lists[1].headSha, undefined)
+  assert.match(lists[1].since, /^\d{4}-\d{2}-\d{2}$/)
+  assert.equal(lists[1].until, undefined)
+  assert.equal(lists[2].until, dispatched.created_at)
+  removeScratchDir(out)
+  // A run of the merge commit itself still wins over a later one.
+  const own = ciRun(merge, { event: 'workflow_dispatch', hours: 2 })
+  const res2 = ok(await fetchWith(withSets([own, dispatched, before]), atC3()))
+  assert.deepEqual(res2.after, { run_id: own.id, run_latest_attempt: 1, commit: merge, artifact: art(own).name, started_at: own.started_at })
+  assert.deepEqual(res2.passed_over.after, {})
+})
+
+await test('no later run that contains the merge yet: ci_pending (no_run), retryable; one with no set listed yet: no_set_yet', async () => {
+  // The merge is the tip, c4: a run of an earlier commit or of a side commit does not contain it.
+  const p = failed(await fetchWith(withSets([ciRun(repo.c[3], { event: 'schedule', hours: 2 }), ciRun(repo.s1, { event: 'workflow_dispatch', hours: 1 })]), home()), 'ci_pending', /later scheduled or dispatched run/)
+  assert.equal(p.reason, 'no_run')
+  assert.equal(p.retryable, true)
+  assert.deepEqual(p.passed_over, { not_descendant: 2 })
+  // A dispatched run that contains c3 is still going.
+  const going = ciRun(repo.c[4], { event: 'workflow_dispatch', status: 'in_progress', conclusion: null })
+  const p2 = failed(await fetchWith({ runs: [going] }, atC3()), 'ci_pending')
+  assert.equal(p2.reason, 'no_run')
+  assert.deepEqual(p2.passed_over, { not_success: 1 })
+  // The earliest that contains it finished 5 minutes ago and lists no set yet: wait for it,
+  // rather than take a later run's set.
+  const settling = ciRun(repo.c[4], { event: 'workflow_dispatch', hours: 0.5, updated_at: ago(5 / 60) })
+  const later = ciRun(repo.c[4], { event: 'schedule', hours: 0.1 })
+  const r3 = await fetchWith(withSets([later], [later, settling]), atC3())
+  const p3 = failed(r3, 'ci_pending')
+  assert.equal(p3.reason, 'no_set_yet')
+  assert.equal(p3.run_id, settling.id)
+  assert.equal(downloads(r3.calls).length, 0)
+})
+
 await test('a set on attempt 4 after three failed attempts is found and used', async () => {
   const after = ciRun(repo.merge, { attempt: 4 })
   const before = ciRun(repo.c[3], { hours: 6 })
@@ -1174,6 +1259,41 @@ await test('the real gh layer: the API pages; the before found on page 2', async
   assert.equal(res.passed_over.before.unknown_commit, 100)
   const paged = logArgv().map(a => a[a.length - 1]).filter(e => e.includes('status=success'))
   assert.deepEqual(paged.map(e => /page=(\d+)$/.exec(e)[1]), ['1', '2'])
+})
+
+await test('the real gh layer: a merge with no run of its own reads the successful runs created since it', async () => {
+  const later = apiRun(9201, repo.c[4], { event: 'workflow_dispatch', hours: 1 })
+  const before = apiRun(9200, repo.c[2], { event: 'schedule', hours: 3 })
+  setFake({
+    runs: [later, before],
+    api: {
+      'actions/runs/9201/artifacts': { total_count: 1, artifacts: [apiArt(9201, 'demo-shots-9201-1')] },
+      'actions/runs/9200/artifacts': { total_count: 1, artifacts: [apiArt(9200, 'demo-shots-9200-1')] },
+    },
+    sets: {
+      'demo-shots-9201-1': { [shotFile('Home-Screen')]: png('la').toString('base64') },
+      'demo-shots-9200-1': { [shotFile('Home-Screen')]: png('lb').toString('base64') },
+    },
+  })
+  const res = ok(await realFetch(atC3()))
+  assert.equal(res.after.run_id, 9201)
+  assert.equal(res.after.event, 'workflow_dispatch')
+  assert.equal(res.after.contains_merge, true)
+  assert.equal(res.before.run_id, 9200)
+  // Created since the day before the merge commit's date.
+  const committed = Number(git(repo.dir, ['show', '-s', '--format=%ct', repo.c[3]])) * 1000
+  const since = new Date(committed - 86400_000).toISOString().slice(0, 10)
+  const since8 = new Date(NOW - 8 * 86400_000).toISOString().slice(0, 10)
+  const api = e => ['api', '--hostname', 'github.com', '--method', 'GET', `repos/${SLUG}/${e}`]
+  const argvs = logArgv()
+  assert.deepEqual(argvs.slice(0, 5), [
+    api(`actions/workflows/phone.yml/runs?branch=main&head_sha=${repo.c[3]}&per_page=100`),
+    api(`actions/workflows/phone.yml/runs?branch=main&status=success&created=${encodeURIComponent(`>=${since}`)}&per_page=100&page=1`),
+    api('actions/runs/9201/artifacts?per_page=100'),
+    api(`actions/workflows/phone.yml/runs?branch=main&status=success&created=${encodeURIComponent(`${since8}..${later.created_at}`)}&per_page=100&page=1`),
+    api('actions/runs/9200/artifacts?per_page=100'),
+  ])
+  assert.equal(argvs.filter(a => a[0] === 'run').length, 2)
 })
 
 await test('the real gh layer: 300 runs or more read exactly three pages, then search_capped', async () => {
