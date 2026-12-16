@@ -17,3 +17,10 @@ A fourth axis: does the run pause for the human? Default is interactive (confirm
 - **Cap.** A second revert in one run is a hard stop once it merges: two breaks in a night means something systemic.
 
 `/factory` > Red main has the procedure.
+
+**Production result after each merge.** In a repo whose post-merge check posts a `production` commit status, read it after every merge on each commit the merge brought in (`gh api repos/<owner>/<repo>/commits/<sha>/status`, the `production` context), for up to 30 minutes; meanwhile the run may build the next chunk but must not merge it. Record it on each merged chunk's ledger row as `production: success | failure | error | not_deployed | none`. `not_deployed` is a success whose description begins "not deployed" (nothing deployed, nothing probed). `error` means the check could not finish. `none` means the commit got no `production` status within the wait. Only `success` counts as proven. A repo where none of the default branch's last 10 commits carries a `production` status at run start has no such check: record `none` at once, without waiting.
+
+**Open `production-alert`.** Before every merge, read `gh issue list --label production-alert --state open`. An open one, or a `failure` or `error` the run has just read, stops further merges until the revert or a fix lands and the post-merge check closes the alert, the same way a red default branch does; the run keeps building meanwhile.
+- **Revert through a PR**, never a direct push. When the alert is on the run's own merge, merge its revert PR on green like any other PR (CI opens it; when CI could not, the alert carries the `gh pr create` command that opens it). File a Bug with the alert, the failed probe and the revert PR; reopen the original issue, blocked by that Bug. Its ledger row becomes `reverted`, and it counts toward the revert cap above.
+- **No revert** (production not reached, a probe 503, a check error, or a merge the run did not make): fix it forward as for a red baseline; hard stop when that fails or needs a person (a missing secret, a held deploy).
+- `drift-alert` and `phone-check` are reported when a run starts and never stop it.
