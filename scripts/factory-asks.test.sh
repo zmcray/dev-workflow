@@ -166,28 +166,54 @@ if [[ "$ask_lines" -le 6 && "$ask_words" -le 300 ]]; then ok "Is it an ask? is n
 template=$(section "Factory <date> (<lane>, run:<run_id>): <d> done" "## Morning review")
 has "the status update template carries Deferred decisions" "$template" '^Deferred decisions: '
 
-# ── doc guards: an old ask keeps its own row; the weekly review holds only sweep rows ──
+# ── doc guards: an old ask keeps its own row; stale issues are never an ask (D-037, D-056) ──
 
 rules=$(cat "$RULES")
-r5=$(section "**What closes an ask (R5).**" "**Weekly review.**")
-wr=$(section "**Weekly review.**" "**Stale asks.**")
+r5=$(section "**What closes an ask (R5).**" "**Stale asks.**")
 item4=$(printf '%s\n' "$step1b" | grep -E '^4\. ')
+sweep=$(printf '%s\n' "$step1b" | awk '/^5\. / { on = 1 } /^6\. / { on = 0 } on')
 lacks "R5 no longer resolves an ask for its age" "$r5" '[Aa]ged'
-has "R5 resolves a weekly review whose items are all closed or have their own ask" "$r5" '^- this project.s `other-weekly-review` follow-up whose every listed item is Done, Canceled or has its own open ask'
+has "R5 says an ask keeps its own row however old" "$r5" 'An ask stays its own row however old it is'
 has "Step 1b item 4 is still the human-step pass" "$item4" 'Upsert human steps'
 lacks "Step 1b item 4 no longer skips an old ask" "$item4" '7 days'
-lacks "Step 1b item 4 no longer skips an issue in a weekly review" "$item4" '[Ww]eekly review'
-lacks "an issue in the open weekly review can get an ask again" "$rules" 'In the open weekly review'
 lacks "no rule folds an aged ask anywhere" "$rules" '[Aa]ged ask|aged_resolved|as aged'
-has "the weekly review takes only sweep rows" "$wr" '^- \*\*What goes in\.\*\* Only sweep rows: every stale-started or merged-but-open row whose issue has not been updated in 7 days\.'
-lacks "the weekly review no longer takes asks by age" "$wr" 'first seen more than 7 days ago'
-has "an ask stays its own row however old" "$wr" 'An ask stays its own row however old it is'
-has "a week with no sweep rows files no weekly review" "$wr" 'No sweep rows: file none'
-has "an old-rule item stays listed, worded as it was" "$wr" '^- \*\*When\.\*\* .*an item it already lists that is not a sweep row stays listed, worded as it was, until it has its own open ask or its issue is Done or Canceled'
 has "R5 resolves only this project's migration-park step" "$r5" '^- this project.s `human_step` on a migration park'
+
+# The weekly review is retired: nothing files one, under its own key or the older one.
+lacks "no step, ledger key or status line builds a weekly review" "$rules" '\*\*Weekly review|"weekly_review"|^Weekly review:'
+retired=$(grep -E 'other-weekly-review|other-stale-started' "$RULES")
+is "the retired keys appear only in the replay rule and in R5" "$(printf '%s\n' "$retired" | grep -c .)" 2
+has "a queued upsert of a retired ask is dropped" "$(printf '%s\n' "$step1b" | grep -E '^1\. ')" 'Drop a queued `other-weekly-review` or `other-stale-started` upsert'
+has "R5 closes every open weekly review" "$r5" '^- every open `other-weekly-review` and `other-stale-started` follow-up, with `retired: '
+has "a weekly review stays open while a gate in it has no ask" "$r5" '^- every open `other-weekly-review`.*no open ask of its own, leave the review open tonight'
+
+# The sweep names a stale issue. It never moves it and never asks about it.
+has "a stale issue is never an ask, under any key" "$sweep" "Sweep:. line, however old they are, and are \*\*never an ask\*\*, under any key"
+has "the sweep leaves Zack's hand work alone" "$sweep" "Never move anything else: it may be Zack's hand work"
+has "the sweep has two auto-fixes" "$sweep" 'Read-only on Linear except two fixes \(reset and close\)'
+is "the sweep moves issues in two rules only" "$(printf '%s\n' "$sweep" | grep -Ec 'auto-fix\)\.\*\*')" 2
+
+# Fewer asks at the source. KTD4 and R5 must agree, or an ask closes and comes back every night.
+ktd4=$(section "**Human steps for actionable gates only (KTD4).**" "**What closes an ask (R5).**")
+has "KTD4's extra cases get no ask" "$ktd4" 'Three more cases are not actionable now, so they get no ask:'
+has "a deferred issue gets no ask" "$ktd4" '^- \*\*Deferred\.\*\* The issue is labeled `deferred`\.'
+has "R5 closes an ask on a deferred issue" "$r5" '^- human steps and follow-ups whose issue is labeled `deferred`, with '
+has "R5 spares the keys other work waits on" "$r5" 'Not the keys `apply-migration`, `restore-baseline` and `unblock-dependency`'
+has "a dated step gets its ask 7 days before, not sooner" "$ktd4" '^- \*\*Not due yet\.\*\* .*`Not before: <date>` line and that date is more than 7 days away\. The ask is filed the first night it is 7 days away or less'
+has "a due date is not a Not before date" "$ktd4" 'A Linear due date is a deadline, not this date: never read it here'
+has "R5 closes only this project's step that is not due yet" "$r5" "^- this project's human steps that are not due yet \(KTD4\), with "
+has "R5 writes the date on the issue before it closes the ask" "$r5" 'first add the `Not before: <date>` line to its issue'
+has "R5 settles a scope question about test files, and requeues the chunk" "$r5" '^- this project.s `decide-scope` follow-up that asks only to add test files.*back to Todo with `spec-ready`'
+followups=$(grep -E '^   - \*\*Follow-ups\.\*\*' "$RULES")
+has "a kick-back that only adds test files is not an ask" "$followups" 'not one that only adds test files for source files in scope'
+has "added tests are never weakened" "$followups" 'The tests are never weakened, and a test whose expected result would change is still a `decide-scope` unless'
+
 d031=$(printf '%s\n' "$decisions" | awk '/^## D-031:/ { on = 1 } /^## D-032:/ { on = 0 } on')
+d037=$(printf '%s\n' "$decisions" | awk '/^## D-037:/ { on = 1 } /^## D-038:/ { on = 0 } on')
 has "D-031's aged-ask clause is struck through with a pointer" "$d031" '~~[^~]*Asks older than 7 days[^~]*~~[^.]*D-037'
 has "the decision log records that an ask keeps its own row" "$decisions" '^## D-037: .*own row'
+has "D-037 points at the entry that retired the weekly review" "$d037" 'D-056'
+has "the decision log records that the weekly review is retired" "$decisions" '^## D-056: .*weekly review'
 
 if [[ "$FAILS" -gt 0 ]]; then
   printf '\n%s failed\n' "$FAILS"
