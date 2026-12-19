@@ -179,27 +179,34 @@ lacks "Step 1b item 4 no longer skips an old ask" "$item4" '7 days'
 lacks "no rule folds an aged ask anywhere" "$rules" '[Aa]ged ask|aged_resolved|as aged'
 has "R5 resolves only this project's migration-park step" "$r5" '^- this project.s `human_step` on a migration park'
 
-# The weekly review is retired: no step builds one, and any still open is closed.
-lacks "no step, ledger key or status line builds a weekly review" "$rules" '\*\*Weekly review|"weekly_review"|^Weekly review:|goes into the .*[Ww]eekly'
+# The weekly review is retired: nothing files one, under its own key or the older one.
+lacks "no step, ledger key or status line builds a weekly review" "$rules" '\*\*Weekly review|"weekly_review"|^Weekly review:'
+retired=$(grep -E 'other-weekly-review|other-stale-started' "$RULES")
+is "the retired keys appear only in the replay rule and in R5" "$(printf '%s\n' "$retired" | grep -c .)" 2
+has "a queued upsert of a retired ask is dropped" "$(printf '%s\n' "$step1b" | grep -E '^1\. ')" 'Drop a queued `other-weekly-review` or `other-stale-started` upsert'
 has "R5 closes every open weekly review" "$r5" '^- every open `other-weekly-review` and `other-stale-started` follow-up, with `retired: '
-has "a stale issue is never an ask" "$sweep" 'never an ask'
+has "a weekly review stays open while a gate in it has no ask" "$r5" '^- every open `other-weekly-review`.*no open ask of its own, leave the review open tonight'
 
-# The sweep settles only what the factory started itself.
-reset_week=$(printf '%s\n' "$sweep" | grep -E '^   - \*\*Reset after a week')
-has "the week-old reset needs a run ledger row" "$reset_week" 'a run ledger in `docs/factory/runs/` has a row for it'
-has "the week-old reset needs 7 days with no update" "$reset_week" 'not updated in 7 days'
-has "the week-old reset spares umbrellas, ops and gates" "$reset_week" 'Never a plan umbrella, `ops`, `deferred` or `gate:human`'
-has "the week-old reset never repeats a failed chunk" "$reset_week" 'its newest row is not `failed` or `reverted`'
-has "the sweep still leaves Zack's hand work alone" "$sweep" "Never move anything else: it may be Zack's hand work"
+# The sweep names a stale issue. It never moves it and never asks about it.
+has "a stale issue is never an ask, under any key" "$sweep" "Sweep:. line, however old they are, and are \*\*never an ask\*\*, under any key"
+has "the sweep leaves Zack's hand work alone" "$sweep" "Never move anything else: it may be Zack's hand work"
+has "the sweep has two auto-fixes" "$sweep" 'Read-only on Linear except two fixes \(reset and close\)'
+is "the sweep moves issues in two rules only" "$(printf '%s\n' "$sweep" | grep -Ec 'auto-fix\)\.\*\*')" 2
 
-# Fewer asks at the source.
+# Fewer asks at the source. KTD4 and R5 must agree, or an ask closes and comes back every night.
 ktd4=$(section "**Human steps for actionable gates only (KTD4).**" "**What closes an ask (R5).**")
-has "R5 closes an ask on a deferred issue" "$r5" '^- human steps and follow-ups whose issue is labeled `deferred`'
-has "R5 closes a step whose date is more than 7 days away" "$r5" '^- human steps whose date is more than 7 days away'
-has "a dated step gets no ask until 7 days before" "$ktd4" '^- \*\*Not due yet\.\*\* .*more than 7 days away'
-has "R5 settles a scope question about test files" "$r5" '^- this project.s `decide-scope` follow-up that asks only to add test files'
-packet=$(cat "$ROOT/factory/templates/build-packet.md")
-has "adding test files to a chunk is the factory's call" "$packet" '[Tt]est files for a source file in scope'
+has "KTD4's extra cases get no ask" "$ktd4" 'Three more cases are not actionable now, so they get no ask:'
+has "a deferred issue gets no ask" "$ktd4" '^- \*\*Deferred\.\*\* The issue is labeled `deferred`\.'
+has "R5 closes an ask on a deferred issue" "$r5" '^- human steps and follow-ups whose issue is labeled `deferred`, with '
+has "R5 spares the keys other work waits on" "$r5" 'Not the keys `apply-migration`, `restore-baseline` and `unblock-dependency`'
+has "a dated step gets its ask 7 days before, not sooner" "$ktd4" '^- \*\*Not due yet\.\*\* .*`Not before: <date>` line and that date is more than 7 days away\. The ask is filed the first night it is 7 days away or less'
+has "a due date is not a Not before date" "$ktd4" 'A Linear due date is a deadline, not this date: never read it here'
+has "R5 closes only this project's step that is not due yet" "$r5" "^- this project's human steps that are not due yet \(KTD4\), with "
+has "R5 writes the date on the issue before it closes the ask" "$r5" 'first add the `Not before: <date>` line to its issue'
+has "R5 settles a scope question about test files, and requeues the chunk" "$r5" '^- this project.s `decide-scope` follow-up that asks only to add test files.*back to Todo with `spec-ready`'
+followups=$(grep -E '^   - \*\*Follow-ups\.\*\*' "$RULES")
+has "a kick-back that only adds test files is not an ask" "$followups" 'not one that only adds test files for source files in scope'
+has "added tests are never weakened" "$followups" 'The tests are never weakened, and a test whose expected result would change is still a `decide-scope` unless'
 
 d031=$(printf '%s\n' "$decisions" | awk '/^## D-031:/ { on = 1 } /^## D-032:/ { on = 0 } on')
 d037=$(printf '%s\n' "$decisions" | awk '/^## D-037:/ { on = 1 } /^## D-038:/ { on = 0 } on')
