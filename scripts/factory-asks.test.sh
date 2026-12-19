@@ -166,28 +166,47 @@ if [[ "$ask_lines" -le 6 && "$ask_words" -le 300 ]]; then ok "Is it an ask? is n
 template=$(section "Factory <date> (<lane>, run:<run_id>): <d> done" "## Morning review")
 has "the status update template carries Deferred decisions" "$template" '^Deferred decisions: '
 
-# ── doc guards: an old ask keeps its own row; the weekly review holds only sweep rows ──
+# ── doc guards: an old ask keeps its own row; stale issues are never an ask (D-037, D-056) ──
 
 rules=$(cat "$RULES")
-r5=$(section "**What closes an ask (R5).**" "**Weekly review.**")
-wr=$(section "**Weekly review.**" "**Stale asks.**")
+r5=$(section "**What closes an ask (R5).**" "**Stale asks.**")
 item4=$(printf '%s\n' "$step1b" | grep -E '^4\. ')
+sweep=$(printf '%s\n' "$step1b" | awk '/^5\. / { on = 1 } /^6\. / { on = 0 } on')
 lacks "R5 no longer resolves an ask for its age" "$r5" '[Aa]ged'
-has "R5 resolves a weekly review whose items are all closed or have their own ask" "$r5" '^- this project.s `other-weekly-review` follow-up whose every listed item is Done, Canceled or has its own open ask'
+has "R5 says an ask keeps its own row however old" "$r5" 'An ask stays its own row however old it is'
 has "Step 1b item 4 is still the human-step pass" "$item4" 'Upsert human steps'
 lacks "Step 1b item 4 no longer skips an old ask" "$item4" '7 days'
-lacks "Step 1b item 4 no longer skips an issue in a weekly review" "$item4" '[Ww]eekly review'
-lacks "an issue in the open weekly review can get an ask again" "$rules" 'In the open weekly review'
 lacks "no rule folds an aged ask anywhere" "$rules" '[Aa]ged ask|aged_resolved|as aged'
-has "the weekly review takes only sweep rows" "$wr" '^- \*\*What goes in\.\*\* Only sweep rows: every stale-started or merged-but-open row whose issue has not been updated in 7 days\.'
-lacks "the weekly review no longer takes asks by age" "$wr" 'first seen more than 7 days ago'
-has "an ask stays its own row however old" "$wr" 'An ask stays its own row however old it is'
-has "a week with no sweep rows files no weekly review" "$wr" 'No sweep rows: file none'
-has "an old-rule item stays listed, worded as it was" "$wr" '^- \*\*When\.\*\* .*an item it already lists that is not a sweep row stays listed, worded as it was, until it has its own open ask or its issue is Done or Canceled'
 has "R5 resolves only this project's migration-park step" "$r5" '^- this project.s `human_step` on a migration park'
+
+# The weekly review is retired: no step builds one, and any still open is closed.
+lacks "no step, ledger key or status line builds a weekly review" "$rules" '\*\*Weekly review|"weekly_review"|^Weekly review:|goes into the .*[Ww]eekly'
+has "R5 closes every open weekly review" "$r5" '^- every open `other-weekly-review` and `other-stale-started` follow-up, with `retired: '
+has "a stale issue is never an ask" "$sweep" 'never an ask'
+
+# The sweep settles only what the factory started itself.
+reset_week=$(printf '%s\n' "$sweep" | grep -E '^   - \*\*Reset after a week')
+has "the week-old reset needs a run ledger row" "$reset_week" 'a run ledger in `docs/factory/runs/` has a row for it'
+has "the week-old reset needs 7 days with no update" "$reset_week" 'not updated in 7 days'
+has "the week-old reset spares umbrellas, ops and gates" "$reset_week" 'Never a plan umbrella, `ops`, `deferred` or `gate:human`'
+has "the week-old reset never repeats a failed chunk" "$reset_week" 'its newest row is not `failed` or `reverted`'
+has "the sweep still leaves Zack's hand work alone" "$sweep" "Never move anything else: it may be Zack's hand work"
+
+# Fewer asks at the source.
+ktd4=$(section "**Human steps for actionable gates only (KTD4).**" "**What closes an ask (R5).**")
+has "R5 closes an ask on a deferred issue" "$r5" '^- human steps and follow-ups whose issue is labeled `deferred`'
+has "R5 closes a step whose date is more than 7 days away" "$r5" '^- human steps whose date is more than 7 days away'
+has "a dated step gets no ask until 7 days before" "$ktd4" '^- \*\*Not due yet\.\*\* .*more than 7 days away'
+has "R5 settles a scope question about test files" "$r5" '^- this project.s `decide-scope` follow-up that asks only to add test files'
+packet=$(cat "$ROOT/factory/templates/build-packet.md")
+has "adding test files to a chunk is the factory's call" "$packet" '[Tt]est files for a source file in scope'
+
 d031=$(printf '%s\n' "$decisions" | awk '/^## D-031:/ { on = 1 } /^## D-032:/ { on = 0 } on')
+d037=$(printf '%s\n' "$decisions" | awk '/^## D-037:/ { on = 1 } /^## D-038:/ { on = 0 } on')
 has "D-031's aged-ask clause is struck through with a pointer" "$d031" '~~[^~]*Asks older than 7 days[^~]*~~[^.]*D-037'
 has "the decision log records that an ask keeps its own row" "$decisions" '^## D-037: .*own row'
+has "D-037 points at the entry that retired the weekly review" "$d037" 'D-056'
+has "the decision log records that the weekly review is retired" "$decisions" '^## D-056: .*weekly review'
 
 if [[ "$FAILS" -gt 0 ]]; then
   printf '\n%s failed\n' "$FAILS"
