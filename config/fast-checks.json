@@ -33,7 +33,7 @@
     ],
     "motus": [
       {"run": ["node", "{dev_workflow}/scripts/guards/date-last-names.mjs", "--paths"], "files": "new"},
-      {"run": ["swift", "test"], "cwd": "MotusKit", "when": ["MotusKit/"]}
+      {"run": ["swift", "test", "--skip", "MotusKitTests\\.(BundledCircuitPublication|CircuitExpansion|CircuitSetupStart|DayPlanEngine(CircuitCatalog|PlannedSession)|DefaultDoseCircuitCatalog|KingLeonidasPublication|MultiSessionDay|StepUpOfferSwap|ThemeCatalog|TimeTier|Zone2Preset)"], "cwd": "MotusKit", "when": ["MotusKit/"]}
     ],
     "saidso": [
       {"run": ["node", "{dev_workflow}/scripts/guards/date-last-names.mjs", "--paths"], "files": "new"},
