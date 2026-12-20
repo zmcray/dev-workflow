@@ -45,7 +45,7 @@ Keyed by GitHub repo name, matched case-insensitively against the last path segm
   "repos": {
     "motus": [
       { "run": ["node", "{dev_workflow}/scripts/guards/date-last-names.mjs", "--paths"], "files": "new" },
-      { "run": ["swift", "test"], "cwd": "MotusKit", "when": ["MotusKit/"] }
+      { "run": ["swift", "test", "--skip", "MotusKitTests\\.(CircuitExpansion|TimeTier|...)"], "cwd": "MotusKit", "when": ["MotusKit/"] }
     ]
   }
 }
@@ -59,6 +59,15 @@ Each check:
 - `files`: `true` appends the changed files under `cwd` as `./path` relative to `cwd`; `"new"` appends only new files (untracked, added or renamed on the branch or in the tree); `false` or absent appends none.
 
 Every repo runs the date-last guard first. It takes milliseconds.
+
+### Keep a check inside the budget
+
+A check that cannot finish in `budget_seconds` proves nothing: it times out, blocks once, times out again and lets the turn end. The stop check is a quick one; the repo's pull request checks run everything.
+
+Motus is the case so far. Its MotusKit suite took 24 s warm when it joined the table and 278 s on 2026-12-19, so its entry skips the slow suites by name: the ones that assemble whole circuit days from the full library. They are 87% of the test time and 286 of 2,637 tests. All test code is still compiled, so a break that does not build blocks whichever suite it is in.
+
+- Skip slow suites, never list the quick ones: a new suite then runs at every stop until someone measures it as slow.
+- When Motus stops start timing out again, time each test with `swift test --no-parallel` in `MotusKit/` (in a parallel run every test's time includes its wait for a turn), add the slowest suites to the skip pattern, and update `hooks/stop-fast-check.test.sh`.
 
 ## Install
 
