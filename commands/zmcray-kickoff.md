@@ -73,6 +73,15 @@ Ensure the repo carries the canonical workflow so any tool (Claude Code, Codex, 
 1. If `AGENTS.md` is missing or lacks the `<!-- BEGIN CANONICAL WORKFLOW` marker, source the canonical block from `~/Developer/dev-workflow/AGENTS.workflow.md` and write/refresh AGENTS.md (repo-context header above the marked block). The simplest path is to run the deploy script: `bash ~/Developer/dev-workflow/deploy-agents-md.sh` (it is idempotent and acts on this repo if it lives in `~/Developer`).
 2. Ensure `CLAUDE.md` imports it: a thin file containing `@AGENTS.md` (plus any Claude-only path-scoped rules). The deploy script does this too.
 
+## Step 4B: One saved home for keys
+
+Every project starts with one saved home for its keys, so each key is asked for once and reused (`~/Developer/dev-workflow/rules/keys.md`).
+
+1. Run `git check-ignore -q .env.keys`. If it fails, add `.env.*` to `.gitignore` (and `!.env.example` if that file is tracked), then check again. Do this for a repo that already existed too: `keys.sh` refuses to save in one that would commit the file.
+2. Make sure `AGENTS.md` has a `## Where keys live` section above the canonical block. Copy it from `~/Developer/dev-workflow/templates/AGENTS.md.template` if it is missing.
+3. Fill it with the names, never values, of keys that already exist: `bash ~/Developer/dev-workflow/scripts/keys.sh list`, `gh secret list`, `gh variable list`, and `vercel env ls` when the repo is on Vercel. Put each one under the line that says whether it can be read back.
+4. Ask for no key now. When a later step or build needs one, follow `rules/keys.md`: look first, then hand over `keys.sh save` once.
+
 ## Step 5: Database migration auto-deploy (if the repo uses Supabase)
 
 Detect Supabase: a `supabase/` directory (or `supabase/config.toml`), or `@supabase/supabase-js` in `package.json`. If none of these, skip this step.
@@ -86,7 +95,7 @@ If the repo uses Supabase, it MUST have an automatic path that applies migration
 
 This is a dashboard OAuth click-through, so kickoff can't fully automate it — **prompt the user through these exact settings and confirm it's done** (same posture as creating the GitHub repo in 1C). It needs no secrets, which is the point.
 
-**Fallback — `supabase db push` GitHub Action** (only if the native integration isn't viable): a workflow on push to `main` (path-filtered to the migrations dir) running `supabase link --project-ref …` + `supabase db push`, with `SUPABASE_ACCESS_TOKEN` / `SUPABASE_PROJECT_ID` / `SUPABASE_DB_PASSWORD` as repo secrets. Set secrets via `gh secret set` (stdin) or have the user set them — never scrape the keychain. **Authoring that workflow YAML is `haiku` work** — delegate it with the trigger, path filter, and step list specified, then verify the result here. The main thread's job is deciding the migration path, not typing the YAML.
+**Fallback — `supabase db push` GitHub Action** (only if the native integration isn't viable): a workflow on push to `main` (path-filtered to the migrations dir) running `supabase link --project-ref …` + `supabase db push`, with `SUPABASE_ACCESS_TOKEN` / `SUPABASE_PROJECT_ID` / `SUPABASE_DB_PASSWORD` as repo secrets. Get each one per `rules/keys.md`: look first, then have the user run `keys.sh save NAME --gh-secret`, which keeps it for reuse as well — never scrape the keychain. **Authoring that workflow YAML is `haiku` work** — delegate it with the trigger, path filter, and step list specified, then verify the result here. The main thread's job is deciding the migration path, not typing the YAML.
 
 Don't consider a Supabase repo fully wired until this exists.
 
@@ -177,6 +186,7 @@ So: kickoff creates the *project shell*; caspian creates the *issues*. Whichever
 - [ ] `docs/plans/archive/` and `docs/checkpoints/` exist
 - [ ] Linear linkage resolved (created, linked, or explicitly skipped); `.linear-project.json` written at the repo root if linked
 - [ ] AGENTS.md carries the canonical block; CLAUDE.md imports it
+- [ ] `.env.keys` is ignored by git, and AGENTS.md has a `## Where keys live` section listing existing keys by name
 - [ ] Existing GitHub Actions were audited for runner cost, cancellation, trigger scope, required-check compatibility, artifacts, and scheduled-job readiness
 - [ ] If the repo uses Supabase: automatic migration-to-prod path configured (native GitHub Integration, or fallback db-push Action) and confirmed
 - [ ] If the repo deploys on Vercel: `scripts/vercel-ignore.sh` (from the template) is wired as `ignoreCommand`, so previews build only for screen changes

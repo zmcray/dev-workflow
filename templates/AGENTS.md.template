@@ -2,4 +2,12 @@
 
 Project context. Describe build/test commands, architecture, and key conventions here.
 
+## Where keys live
+
+Check here before asking for a key (`~/Developer/dev-workflow/rules/keys.md`). Names only, never values. Update it when a key is added.
+
+- **Saved for reuse:** `bash ~/Developer/dev-workflow/scripts/keys.sh list`, from any worktree.
+- **Can be read back:** none yet. (Vercel `Config` rows, GitHub Actions variables)
+- **Set but never shown again:** none yet. (GitHub secrets, Vercel `Secret` rows, Supabase function secrets)
+
 {{CANONICAL_WORKFLOW}}
