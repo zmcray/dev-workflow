@@ -142,8 +142,11 @@ Every item row is written **when the chunk starts** and updated when it ends, so
 ```json
 { "issue": "MCR-1710", "tier": "moderate", "model": "opus", "started_at": "...", "ended_at": "...",
   "status": "done | interrupted | parked | awaiting-apply | applied | skipped-budget | skipped-conflict | failed | reverted",
-  "pr": "https://github.com/...", "turns": 0, "retries": 0, "note": "one line" }
+  "pr": "https://github.com/...", "production": "success | failure | error | not_deployed | none",
+  "turns": 0, "retries": 0, "note": "one line" }
 ```
+
+`production` goes on every merged chunk's row, under **Production result after each merge** in `~/Developer/dev-workflow/rules/goal-runs.md`: read the `production` commit status after every merge, on each commit the merge brought in, for up to 30 minutes. `not_deployed` is a success whose description begins "not deployed". `error` means the check could not finish. `none` means the commit got no `production` status within the wait, or the repo has no such check. Only `success` counts as proven. A row that merged nothing has no `production`.
 
 A stacked chunk's row adds `"stacked_on": "<the issue its branch was cut from>"`. A chunk Step 1c specced tonight adds `"night_specced": true`. A Step 3a repair row adds `"kind": "baseline-fix"`. A chunk that ends any other way than `done` keeps a row: `failed` when its own gate is still red after the retry, `reverted` when it merged and then broke the default branch (the row adds `"revert_pr"` and `"bug"`; see **Red main**). Never drop a row or leave it `interrupted` when the cause is known.
 
@@ -182,7 +185,9 @@ A packet is finished when the description has a `## Build packet` with acceptanc
 
 Arm the harness's goal mode (see **Running on each harness**) with this condition and let it drive:
 
-> Goal: drain the factory queue for <project> under the budget in `docs/factory/runs/run-<date>.json`. Before starting any chunk: re-read the ledger, stop if the clock is past `last_dispatch` or past `hour_limit`, run the Red main check, re-query Linear for the next eligible issue (the board may have changed). Build each chunk per `~/Developer/dev-workflow/rules/goal-runs.md`. Update the ledger row at start and end of every chunk. Ending conditions are queue empty, deadline, run limit, or hard stop; write `stop_reason` and finish with Step 5.
+> Goal: drain the factory queue for <project> under the budget in `docs/factory/runs/run-<date>.json`. Before starting any chunk: re-read the ledger, stop if the clock is past `last_dispatch` or past `hour_limit`, run the Red main check, read the open `production-alert` issues, re-query Linear for the next eligible issue (the board may have changed). Build each chunk per `~/Developer/dev-workflow/rules/goal-runs.md`. Update the ledger row at start and end of every chunk. Ending conditions are queue empty, deadline, run limit, or hard stop; write `stop_reason` and finish with Step 5.
+
+**Open `production-alert`.** In the pre-chunk check and again before every merge, read `gh issue list --label production-alert --state open`. An open one, or a `failure` or `error` the run has just read, stops further merges until the revert or a fix lands and the post-merge check closes the alert, the same way a red default branch does; the run keeps building meanwhile. What to do about the alert (a revert PR, or no revert) is in `~/Developer/dev-workflow/rules/goal-runs.md`. Step 6's merges follow this check too.
 
 The budget check happens **between chunks, never inside one**. A chunk that is running at `stop_at` or `hour_limit` finishes; it is the 45-minute margin's job to make the `stop_at` case rare. The run limit has no margin: at `hour_limit` the in-flight chunk completes and nothing new starts.
 
@@ -248,6 +253,7 @@ Checked by agent: <n> look right (MCR-…, MCR-…) (omit the line at zero)
 Not eyeballed: MCR-… (looks wrong: <one line>, Bug MCR-…), MCR-… (cannot check: <reason>), MCR-… (not live yet: <what turns it on>) (only the flagged and cannot-check rows; a Bug when one was filed; omit the line at zero)
 Human batch: MCR-… — <one-line ask> (procedure: `Run: bash scripts/wizards/<file>.sh`, or `steps in the ask` when it has no wizard)
 Canvases drawn: <group> → <url>: built on it MCR-… | draft waiting for Zack MCR-… | failed: <reason> (from the ledger's `canvases`; everything built on an agent canvas is named here; omit the line at zero)
+Production not proven: MCR-… (failure | error | not_deployed | none), MCR-… (…) (every merged row whose `production` is not `success`; omit the line at zero)
 Failed: MCR-… — <one line>
 Reverted: MCR-… (PR → revert PR, Bug MCR-…: <failing tests>) (omit the line at zero)
 Needs spec first: MCR-… → <the missing contract or prerequisite, one line> (a gap /packets or a planning session fills by day, not an ask; omit the line at zero)
