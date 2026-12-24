@@ -76,6 +76,15 @@ bash ~/Developer/dev-workflow/deploy-agents-md.sh
 
 If unavailable, update `AGENTS.md` manually from `~/Developer/dev-workflow/AGENTS.workflow.md`. Ensure `CLAUDE.md` imports `@AGENTS.md`.
 
+## 5B. One saved home for keys
+
+Every project starts with one saved home for its keys, so each key is asked for once and reused (`~/Developer/dev-workflow/rules/keys.md`).
+
+1. Run `git check-ignore -q .env.keys`. If it fails, add `.env.*` to `.gitignore` (and `!.env.example` if that file is tracked), then check again. Do this for a repo that already existed too: `keys.sh` refuses to save in one that would commit the file.
+2. Make sure `AGENTS.md` has a `## Where keys live` section above the canonical block. Copy it from `~/Developer/dev-workflow/templates/AGENTS.md.template` if it is missing.
+3. Fill it with the names, never values, of keys that already exist: `bash ~/Developer/dev-workflow/scripts/keys.sh list`, `gh secret list`, `gh variable list`, and `vercel env ls` when the repo is on Vercel. Put each one under the line that says whether it can be read back.
+4. Ask for no key now. When a later step or build needs one, follow `rules/keys.md`: look first, then hand over `keys.sh save` once.
+
 ## 6. Database migration auto-deploy (if the repo uses Supabase)
 
 Detect Supabase: a `supabase/` directory (or `supabase/config.toml`), or `@supabase/supabase-js` in `package.json`. If none, skip this section.
@@ -83,7 +92,7 @@ Detect Supabase: a `supabase/` directory (or `supabase/config.toml`), or `@supab
 A Supabase repo MUST have an automatic path that applies migrations to the **production** database before it ships — deploying code never applies migrations (they are a separate ship), so without this the app runs ahead of its schema and every page reading a not-yet-applied column/table 500s in prod. Confirm one is in place, and set it up if not:
 
 - **Default (no stored secrets):** Supabase dashboard → project → Integrations → GitHub → connect this repo. Set **Working directory** to the folder that *contains* `supabase/` (repo root `.`, or a subdir like `app`/`atlas` if nested — a wrong path silently applies nothing); **Deploy to production** ON → branch `main`; **Automatic branching** OFF (per-PR preview databases are billable and bypass the spend cap). This is an OAuth click-through — prompt the user through these settings and confirm.
-- **Fallback:** a `supabase db push` GitHub Action on push to `main` (path-filtered to the migrations dir) with `SUPABASE_ACCESS_TOKEN` / `SUPABASE_PROJECT_ID` / `SUPABASE_DB_PASSWORD` repo secrets (set via `gh secret set`, never by scraping the keychain).
+- **Fallback:** a `supabase db push` GitHub Action on push to `main` (path-filtered to the migrations dir) with `SUPABASE_ACCESS_TOKEN` / `SUPABASE_PROJECT_ID` / `SUPABASE_DB_PASSWORD` repo secrets (look first per `rules/keys.md`, then `keys.sh save NAME --gh-secret`, which keeps each one for reuse; never by scraping the keychain).
 
 Don't consider a Supabase repo fully wired until this exists.
 
@@ -156,4 +165,4 @@ Push only when a remote exists and the user has approved remote creation/push. C
 
 ## Success Criteria
 
-Repo is under `~/Developer`, git exists on `main`, GitHub remote exists or manual path is printed, docs directories exist, Linear link is written or explicitly skipped, `AGENTS.md` and `CLAUDE.md` are wired, any Supabase repo has an automatic migration-to-prod path configured, any Vercel-linked repo builds previews only for screen changes (`scripts/vercel-ignore.sh` wired as `ignoreCommand`), `PROJECT.md` exists, and setup changes are committed when appropriate.
+Repo is under `~/Developer`, git exists on `main`, GitHub remote exists or manual path is printed, docs directories exist, Linear link is written or explicitly skipped, `AGENTS.md` and `CLAUDE.md` are wired, `.env.keys` is ignored by git and `AGENTS.md` lists existing keys by name under `## Where keys live`, any Supabase repo has an automatic migration-to-prod path configured, any Vercel-linked repo builds previews only for screen changes (`scripts/vercel-ignore.sh` wired as `ignoreCommand`), `PROJECT.md` exists, and setup changes are committed when appropriate.

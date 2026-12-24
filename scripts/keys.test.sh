@@ -67,5 +67,15 @@ has "the wizard skill saves through keys.sh" "$(cat "$ROOT/factory/skills/wizard
 has "keys.md names Vercel's readable settings" "$rules" 'vercel env'
 is "the new core line is within 300 characters" "$(grep 'keys\.sh find' "$ROOT/AGENTS.workflow.md" | awk 'length > 300' | wc -l | tr -d ' ')" 0
 
+for f in commands/zmcray-kickoff.md codex/skills/zmcray-kickoff/SKILL.md; do
+  k=$(cat "$ROOT/$f")
+  has "$f checks that the key file is ignored" "$k" 'git check-ignore -q \.env\.keys'
+  has "$f starts the key list" "$k" '## Where keys live'
+  has "$f saves the Supabase secrets for reuse" "$k" 'keys\.sh save NAME --gh-secret'
+done
+is "a new project's AGENTS.md has one key list, above the core block" \
+  "$(grep -nE '^## Where keys live$|^\{\{CANONICAL_WORKFLOW\}\}$' "$ROOT/templates/AGENTS.md.template" | cut -d: -f2 | tr '\n' ' ')" \
+  '## Where keys live {{CANONICAL_WORKFLOW}} '
+
 ((FAILS == 0)) || { echo "$FAILS failed"; exit 1; }
 echo "all passed"
