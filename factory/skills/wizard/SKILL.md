@@ -43,7 +43,7 @@ Example of a wizard that should not exist: one written overnight to get an iPhon
 
 Work out every manual step the human must take and every value that gets captured along the way. Read the repo first, don't ask cold:
 
-- For setup: `.env`, `.env.example`, `.env.*`, `README`, `docker-compose*`, framework config, and `.github/workflows/*` (every `secrets.*` / `vars.*` reference is a value the wizard must produce).
+- For setup: `.env`, `.env.example`, `.env.*`, `README`, `docker-compose*`, framework config, and `.github/workflows/*` (every `secrets.*` / `vars.*` reference is a value the wizard must produce). First look for each one per `~/Developer/dev-workflow/rules/keys.md`: a key already saved gets no stage. A key the wizard does capture is saved with `~/Developer/dev-workflow/scripts/keys.sh save`, not only sent to a vendor, so it is never asked for again.
 - For a migration or transition: the current state, the target state, and the irreversible actions between them.
 
 Then cut every step an agent can do or check (**Only the steps that need hands**, above) and move it to the agent's own pre-check or verify list. Apply **Does it need a script?** to what is left: below the bar, stop here and give the steps in chat or in the ask. Show the user the ordered list of what is left and the values each produces, and confirm: they may add, drop, or reorder.

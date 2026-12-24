@@ -19,7 +19,7 @@ A report of what was done or found is never a card. It goes in the build review.
 A step goes to Zack only when work cannot keep moving without one of these four things:
 
 - **His hands on a physical device:** his phone, a cable, a Mac the agent cannot reach.
-- **A secret or sign-in in his name:** typing a key, signing in, or something sent or approved as him.
+- **A secret or sign-in in his name:** typing a key that is saved nowhere (`keys.md` > Look first), signing in, or something sent or approved as him.
 - **His money:** a purchase or a paid plan.
 - **A product judgment only he can make:** a scope, taste, naming or direction call.
 

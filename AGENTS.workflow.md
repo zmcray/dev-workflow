@@ -6,7 +6,7 @@ Hard rules for every session in every harness. Procedures live in `~/Developer/d
 
 ### Never
 
-- Never ask Zack to paste a secret into chat, a file, or a command line, and never print, log, or echo a secret value. Hand him one command that prompts silently, writes every destination, and unsets the variable; verify by name only (`gh secret list`, `grep -c '^NAME=' .env`): `read -rs "KEY?Paste NAME: " && echo && printf '\nNAME=%s\n' "$KEY" >> <repo>/.env && printf '%s' "$KEY" | gh secret set NAME -R <owner/repo> && unset KEY && echo "Done"`
+- Never ask Zack for a key before looking for it: `bash ~/Developer/dev-workflow/scripts/keys.sh find NAME`, then `rules/keys.md`. Hand him only its `save` command. Never ask him to paste one into chat, a file or a command line, and never print, log or echo a secret value; verify by name.
 - Never work on `main`. Check out the default branch and pull it before branching; use the Linear `gitBranchName`, else `feat/<short-slug>`.
 - Never merge a red or blocked PR, and never merge part of a group PR.
 - Never weaken, skip, or mock a failing assertion to get CI green. Quarantine a flaky test with a Linear issue instead.
