@@ -7,7 +7,7 @@ The rulebook for Stage 0s (MANUAL §1). Two ways in:
 
 The rest of this page is written for the nightly job. One scheduled job, every night, across the projects on the allowlist below. It reads every open issue that has not been sorted, decides how much drawing it needs before it can be planned, and says so on the issue. It never plans, builds, or moves anything.
 
-The job is the Claude Code cloud routine "Nightly sort (cloud)" (trigger `trig_01HDGrQMDBtPNf6sKnMp8x27`). It runs daily at 11:30 PM ET (`CRON_TZ=America/New_York 30 23 * * *`) on `claude-opus-5-5`, with the Linear connector only and the `dev-workflow` repo checked out as its only source (these rules are `factory/SORT.md` in it). It moved there from the Claude desktop scheduled task `nightly-sort` on 2026-10-02; that task is disabled, not deleted. The routine's prompt only says "follow SORT.md", so **change the rules here, never in the routine**. Plan and reasoning: `docs/plans/2026-09-24-001-feat-sort-stage-planning-board.md`. Issue: MCR-1797.
+The job is the Claude Code cloud routine "Nightly sort (cloud)" (trigger `trig_01HDGrQMDBtPNf6sKnMp8x27`). It runs daily at 11:30 PM ET (`CRON_TZ=America/New_York 30 23 * * *`) on `claude-opus-5-6`, with the Linear connector only and the `dev-workflow` repo checked out as its only source (these rules are `factory/SORT.md` in it). It moved there from the Claude desktop scheduled task `nightly-sort` on 2026-10-02; that task is disabled, not deleted. The routine's prompt only says "follow SORT.md", so **change the rules here, never in the routine**. Plan and reasoning: `docs/plans/2026-09-24-001-feat-sort-stage-planning-board.md`. Issue: MCR-1797.
 
 ## Allowlist
 
