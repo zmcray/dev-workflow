@@ -44,6 +44,7 @@ jobs:
       - run: bash scripts/wizard-lint.test.sh
       - run: bash scripts/apply-batch-rule.test.sh
       - run: bash scripts/ci-budget-rule.test.sh
+      - run: bash scripts/ci-usage.test.sh
       - run: bash scripts/pictures/run-tests.sh
 
   guards:

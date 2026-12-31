@@ -2,7 +2,7 @@
 #
 # Doc guards for the CI budget rules: the full suite runs once a night, not per merge (D-052);
 # docs ride together and a docs-only run bills one minute (D-053); related chunks land as one
-# group PR by default (D-054).
+# group PR by default (D-054); CI changes are measured and test selection is proved (D-058).
 # Runs on macOS /bin/bash 3.2 and on CI's bash: no associative arrays, no mapfile.
 set -uo pipefail
 
@@ -60,7 +60,20 @@ lacks "chunks.md no longer limits groups to one chain" "$chunks" 'Consecutive ch
 has "packets groups related chunks" "$packets" 'related chunks share a branch and a PR by default'
 has "factory groups night-specced issues by area" "$factory" 'land as one group, up to 4 in order of priority'
 
-for d in 'D-052: The full suite runs once a night' 'D-053: Docs ride together' 'D-054: Related chunks land as one group PR'; do
+# D-058: measure, select, pack, justify
+has "ci.md measures cost and wait together" "$ci" 'Measure cost and wait together\.\*\* Such a PR states both numbers in its body, before the change'
+has "ci.md names the script that prints both numbers" "$ci" 'scripts/ci-usage\.mjs <owner>/<repo>'
+if [ -f "$ROOT/scripts/ci-usage.mjs" ]; then ok "the script ci.md names exists"; else fail "the script ci.md names exists"; fi
+has "ci.md keeps private numbers out of this public repo" "$ci" 'private repo.s numbers go in its own PR or in Linear, never in this public repo'
+has "ci.md replays past bugs through a selector" "$ci" 'replay at least 3 past bugs through it'
+has "ci.md runs everything for an unmapped file" "$ci" 'A file it cannot map runs everything'
+has "ci.md calls a selector that never narrows broken" "$ci" 'picked everything on every code PR for a week is broken'
+has "ci.md fills a job before adding a shard" "$ci" 'add a shard only when each one spends more time testing than setting up'
+has "ci.md asks a reason for large test additions" "$ci" 'more than 400 net new lines of test code says in its body'
+has "ci.md never blocks a merge on test lines" "$ci" 'it never blocks a merge'
+has "ci.md protects the only test of a behavior" "$ci" 'Never delete the only test that protects a behavior'
+
+for d in 'D-052: The full suite runs once a night' 'D-053: Docs ride together' 'D-054: Related chunks land as one group PR' 'D-058: CI changes are measured'; do
   has "DECISIONS.md records ${d%%:*}" "$decisions" "^## $d"
 done
 
