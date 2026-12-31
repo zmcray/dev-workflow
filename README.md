@@ -28,7 +28,8 @@ deploy-skills.sh            ships the portable skills to all three harnesses
 factory/                    the two-shift factory: README, MANUAL (how to run it), DISPATCH (tier
                             to model map, night budget), SORT (nightly sort rules), ARCHITECTURE,
                             DECISIONS, templates/ (build packet, design brief), skills/
-scripts/                    skill sync, disk upkeep, worktree sweep, factory machine setup
+scripts/                    skill sync, disk upkeep, worktree sweep, factory machine setup, CI usage
+                            report (ci-usage.mjs)
 docs/plans/, docs/research/ plans and research for this repo and the factory
 ```
 
